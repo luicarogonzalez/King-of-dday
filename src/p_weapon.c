@@ -159,6 +159,10 @@ qboolean Pickup_Weapon (edict_t *ent, edict_t *other)
 
 	item = ent->item;
 
+	// Free For All with classes: nobody takes the weapon of another class
+	if (item->ammo && Mode_Classes() && item != FFA_ClassWeapon(other))
+		return false;
+
 	if ( ( ((int)(dmflags->value) & DF_WEAPONS_STAY) || coop->value) 
 		&& other->client->pers.inventory[index])
 	{
@@ -341,6 +345,8 @@ void ShowGun( edict_t *ent)
     nIndex = 0;
     pszIcon = ent->client->pers.weapon->icon;
 	weap_team = ent->client->pers.weapon->dllname;//faf
+	if (ent->client->pers.weapon->classnameb == WEAPON_MG42)
+		weap_team = "grm";	// Japan has the same one, without its own model for the player
 
 	/*******************************************
 	      THIS IS HARD CODED INTO THE DLL
@@ -634,6 +640,8 @@ Called by ClientBeginServerFrame and ClientThink
 */
 void Think_Weapon (edict_t *ent)
 {
+	int		runs;
+
 	// if just died, put the weapon away
 	if(ent->client->limbo_mode ) 
 		return;
@@ -653,7 +661,21 @@ void Think_Weapon (edict_t *ent)
 			is_silenced = MZ_SILENCED;
 		else
 			is_silenced = 0;
-		ent->client->pers.weapon->weaponthink (ent);
+		// with classes, the numbers of the weapon make some frames run twice, or not at all
+		for (runs = Gun_Frames (ent); runs > 0 && ent->client->pers.weapon && ent->client->pers.weapon->weaponthink; runs--)
+		{
+			int		*rounds = ent->client->p_rnd, before = rounds ? *rounds : 0;
+			qboolean	reload = (ent->client->weaponstate == WEAPON_RELOADING);
+
+			Talents_Magazine (ent, before);
+			ent->client->pers.weapon->weaponthink (ent);
+			before += Talents_Magazine (ent, 0);
+			if (rounds && rounds == ent->client->p_rnd && *rounds < before && !reload && ent->client->weaponstate != WEAPON_RELOADING)
+			{
+				Recoil_Shot (ent);
+				Talents_Shot (ent);
+			}
+		}
 	}
 }
 
@@ -1898,7 +1920,7 @@ void Weapon_Turret_Fire(edict_t *ent);
 void Weapon_Knife (edict_t *ent)
 {
 	static int      pause_frames[]  = {0};//{19, 32, 0};
-    int				fire_frames[] = {7, 9};
+    int				fire_frames[] = {7, 9, 0};
 	qboolean armedfists = Q_stricmp(ent->client->pers.weapon->pickup_name,"Knife");
 
 
@@ -2243,7 +2265,7 @@ void Weapon_Antidote_Use(edict_t *ent)
 void Weapon_Antidote(edict_t *ent)
 {
 	static int		pause_frames[] = {19,32,0};
-	static int		fire_frames[] = {6};
+	static int		fire_frames[] = {6, 0};
 
 	Weapon_Generic(ent,3,8,48,52,48,48,0,0,0,pause_frames,fire_frames,Weapon_Antidote_Use);
 }
@@ -2278,7 +2300,7 @@ void Weapon_Morphine_Use(edict_t *ent)
 	target->wound_location	= 0;
 	target->die_time		= 0;
 
-	if (target->health < HEALTH_MAX && target->health > 0) {
+	if (target->health < Soldier_MaxHealth (target) && target->health > 0) {
 
 		// pbowens: do the new medic thang
 		if (target == ent)
@@ -2306,8 +2328,8 @@ void Weapon_Morphine_Use(edict_t *ent)
 		}
 		else 
 		{
-			full_recovery = ((HEALTH_MAX - target->health) >= HEALTH_INCREMENT) ? true : false;
-			target->health += (full_recovery) ? (HEALTH_MAX - target->health) : HEALTH_INCREMENT;
+			full_recovery = ((Soldier_MaxHealth (target) - target->health) >= HEALTH_INCREMENT) ? true : false;
+			target->health += (full_recovery) ? (Soldier_MaxHealth (target) - target->health) : HEALTH_INCREMENT;
 
 			if (full_recovery && target != ent && invuln_medic->value == 0 && team_kill->value == 0 && target->wound_location ) {
 				safe_cprintf(target, PRINT_HIGH, "You have been fully recovered by %s.\n", ent->client->pers.netname);
@@ -2371,12 +2393,12 @@ void Weapon_Morphine_Use(edict_t *ent)
 //bcass end		
 //			gi.sound (ent, CHAN_WEAPON, gi.soundindex ("items/l_health.wav"), 1.0, ATTN_NORM, 0);
 
-		if (target->health > HEALTH_MAX)
-			target->health = HEALTH_MAX;
+		if (target->health > Soldier_MaxHealth (target))
+			target->health = Soldier_MaxHealth (target);
 
 		//faf
 		if (target->client &&
-			target->health == HEALTH_MAX)
+			target->health == Soldier_MaxHealth (target))
 			target->client->last_wound_inflictor = NULL;
 		
 
@@ -2389,7 +2411,7 @@ void Weapon_Morphine_Use(edict_t *ent)
 void Weapon_Morphine(edict_t *ent)
 {
 	static int		pause_frames[] = {0};//{19,32,0};
-	static int		fire_frames[3];
+	static int		fire_frames[4];
 
 	fire_frames[0] = (ent->client->aim)?53:4;
 	fire_frames[1] = (ent->client->aim)?53:5;
@@ -2437,7 +2459,7 @@ void Weapon_Bandage_Use(edict_t *ent)
 void Weapon_Bandage(edict_t *ent)
 {
 	static int		pause_frames[] = {19,32,0};
-	static int		fire_frames[] = {6};
+	static int		fire_frames[] = {6, 0};
 
 	Weapon_Generic(ent,3,8,48,52,48,48,0,0,0,pause_frames,fire_frames,Weapon_Bandage_Use);
 }
@@ -2490,7 +2512,7 @@ static void healthpack_touch (edict_t *ent, edict_t *other, cplane_t *plane, csu
 
 	// whoever has full health and no wounds leaves it for somebody else (HEALTH_MAX as the syringe does,
 	// not max_health, which is not reliable for every client)
-	if (other->health >= HEALTH_MAX && !other->wound_location && !other->die_time)
+	if (other->health >= Soldier_MaxHealth (other) && !other->wound_location && !other->die_time)
 		return;
 
 	// it also cures the bleeding and the limp, as the syringe does
@@ -2498,10 +2520,10 @@ static void healthpack_touch (edict_t *ent, edict_t *other, cplane_t *plane, csu
 	other->die_time = 0;
 
 	other->health += HEALTHPACK_HEAL;
-	if (other->health > HEALTH_MAX)
-		other->health = HEALTH_MAX;
+	if (other->health > Soldier_MaxHealth (other))
+		other->health = Soldier_MaxHealth (other);
 
-	if (other->health == HEALTH_MAX)
+	if (other->health == Soldier_MaxHealth (other))
 		other->client->last_wound_inflictor = NULL;
 
 	WeighPlayer (other);	// speed without the leg wound
@@ -2768,7 +2790,7 @@ void weapon_flame_fire (edict_t *ent)
 		ent->client->machinegun_shots++;
 */
 
-	speed = 300;
+	speed = 300 * Talents_Factor (ent, GAIN_PRESSURE);	// the flames last the same: it is the reach
 /*--------------------------------------------------*/
 /*  Currently, the flamethrower shoots two shots.   */
 /*  This is NOT speed-friendly, and can cause some  */
@@ -2802,7 +2824,7 @@ void weapon_flame_fire (edict_t *ent)
 void Weapon_Flamethrower (edict_t *ent)
 {
 	static int	pause_frames[]	= {0};
-	static int	fire_frames[]	= {4, 5};
+	static int	fire_frames[]	= {4, 5, 0};
 	
 	ent->client->aim=false;
 	ent->client->p_rnd= &ent->client->flame_rnd;

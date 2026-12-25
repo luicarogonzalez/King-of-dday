@@ -213,7 +213,7 @@ void debug_printf(char *fmt, ...)
 		gi.dprintf("debug_printf: Truncated bigbuffer\n");
 
 	if (dedicated->value)
-		gi.cprintf(NULL, PRINT_MEDIUM, bigbuffer);
+		gi.cprintf(NULL, PRINT_MEDIUM, "%s", bigbuffer);
 
 	for (i=0 ; i<maxclients->value ; i++)
 	{
@@ -221,7 +221,7 @@ void debug_printf(char *fmt, ...)
 		if (!cl_ent->inuse || cl_ent->ai)
 			continue;
 
-		gi.cprintf(cl_ent,  PRINT_MEDIUM, bigbuffer);
+		gi.cprintf(cl_ent,  PRINT_MEDIUM, "%s", bigbuffer);
 	}
 
 }
@@ -244,7 +244,7 @@ void safe_cprintf (edict_t *ent, int printlevel, char *fmt, ...)
 	if (len >= 0x10000)
 		gi.dprintf("safe_cprintf: Truncated bigbuffer\n");
 
-	gi.cprintf(ent, printlevel, bigbuffer);
+	gi.cprintf(ent, printlevel, "%s", bigbuffer);
 	
 }
 
@@ -266,7 +266,7 @@ void safe_centerprintf (edict_t *ent, char *fmt, ...)
 	if (len >= 0x10000)
 		gi.dprintf("safe_centerprintf: Truncated bigbuffer\n");
 	
-	gi.centerprintf(ent, bigbuffer);
+	gi.centerprintf(ent, "%s", bigbuffer);
 	
 }
 
@@ -288,7 +288,7 @@ void safe_bprintf (int printlevel, char *fmt, ...)
 		gi.dprintf("safe_bprintf: Truncated bigbuffer\n");
 
 	if (dedicated->value)
-		gi.cprintf(NULL, printlevel, bigbuffer);
+		gi.cprintf(NULL, printlevel, "%s", bigbuffer);
 
 	for (i=0 ; i<maxclients->value ; i++)
 	{
@@ -296,7 +296,7 @@ void safe_bprintf (int printlevel, char *fmt, ...)
 		if (!cl_ent->inuse || cl_ent->ai)
 			continue;
 
-		gi.cprintf(cl_ent, printlevel, bigbuffer);
+		gi.cprintf(cl_ent, printlevel, "%s", bigbuffer);
 	}
 }
 

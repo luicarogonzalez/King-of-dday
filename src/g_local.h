@@ -52,6 +52,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // the "gameversion" client command will print this plus compile date
 #define	GAMEVERSION	"dday"
 #define DEVVERSION	"5.067" // ddaychile
+#define MOD_TITLE	"KINGS OF NORMANDY"		// the client has it too: qcommon/product.h
 //#define	DEBUG		1
 
 // protocol bytes that can be directly added to messages
@@ -672,6 +673,11 @@ extern	int	body_armor_index;
 #define	MOD_BOTTLE			53
 #define	MOD_TANKHIT			54
 #define	MOD_SHOTGUN2		55
+#define	MOD_MINE			57	// landmine (p_soldier.c)
+#define	MOD_WIRE			58	// barbed wire
+#define	MOD_CHARGE			59	// explosive charge with a detonator (p_traps.c)
+#define	MOD_FAKEBAG			60	// a bag of money that was not
+#define	MOD_BEARTRAP		61
 #define	MOD_BROWNING		56	// Browning Hi-Power (the Medic's automatic pistol)
 
 extern	int	meansOfDeath;
@@ -999,17 +1005,183 @@ int PlayerPref_Client (char *userinfo, char *ukey, int count);
 void PlayerPref_AskClient (edict_t *ent, char *ukey, char *cvar);
 void PlayerPref_SetClient (edict_t *ent, char *ukey, char *cvar, int value);
 qboolean G_IsFFA(void);
+qboolean FFA_Classes(void);			// Free For All where each player picks a class (ffa_classes 1)
+// p_tdm.c: Team Deathmatch. Ask Mode_Classes for the progression (classes, levels, traps), Mode_Teams for the two teams,
+// G_IsTDM only for its rules, and G_IsFFA only for what has no teams
+qboolean G_IsTDM (void);
+qboolean Mode_Teams (void);
+qboolean Mode_Classes (void);
+qboolean Mode_NoObjectives (void);
+qboolean Mode_Counts (void);		// false in the warmup: no score, experience or bags
+qboolean Mode_FriendlyFire (edict_t *targ, edict_t *inflictor, edict_t *attacker);	// the damage is for a team mate
+void TDM_Init (void);
+void TDM_LevelStart (void);
+void TDM_LevelCheck (void);
+void TDM_RunFrame (void);
+void TDM_Bots (void);
+void TDM_Joined (edict_t *ent);
+void TDM_Forget (edict_t *gone);
+void TDM_AskTeam (edict_t *ent, int team);
+qboolean TDM_WhyNot (edict_t *ent, int team, char *why, int size);	// true: he cannot go to that team now
+void TDM_ChangeTeam (edict_t *ent, int team);
+qboolean TDM_OwnSpot (edict_t *ent, edict_t *spot);
+char *TDM_Statusbar (char *base);
+void TDM_HudStats (edict_t *ent);
+void TDM_ScoreboardMessage (edict_t *ent);
+void TDM_Print (void);
+gitem_t *FFA_ClassWeapon(edict_t *ent);	// the only weapon of the class of the player
+extern	cvar_t	*ffa_classes;
+void MoneyBag_Init (void);
+qboolean Smoke_Blocks (vec3_t a, vec3_t b);	// p_smoke.c: there is a cloud between them
+void Soldier_Loot (edict_t *ent);			// he has taken the bag of a dead player
+// p_gear.c: helmet, armor... that he wears
+int Gear_Damage (edict_t *targ, int damage, int mod);		// what is left of a hit
+int Gear_Headshot (edict_t *ent, int always);				// % that his helmet stops, or always if it is more
+qboolean Gear_StopsBleeding (edict_t *ent);
+int Gear_Rounds (edict_t *ent, int magazine);				// more in a magazine of that many
+float Gear_Speed (edict_t *ent);
+void Gear_Drop (edict_t *self, edict_t *attacker);
+void Cmd_Gear_f (edict_t *ent);
+void SVCmd_Gear_f (void);
+qboolean Blood_On (void);					// p_blood.c
+void Blood_Hit (edict_t *targ, vec3_t point, vec3_t dir, int take, int mod);
+
+// p_soldier.c: experience, levels and skills
+enum { SKILL_MINES, SKILL_WIRE, SKILL_MUD, SKILL_HEDGEHOG, SKILL_CHARGE, SKILL_BEARTRAP, SKILL_FAKEBAG, SKILL_SMOKE,
+	SKILL_STAMINA, SKILL_AID, SKILL_AMMO, SKILL_REGEN, SKILL_LOOT, SKILL_COUNT };
+enum { UP_DAMAGE, UP_FIRERATE, UP_RELOAD, UP_NOISE, UP_HANDLING, UPGRADE_COUNT };
+void Soldier_Init (void);
+void Soldier_Precache (void);
+void Soldier_Clear (edict_t *ent);
+void Soldier_Load (edict_t *ent);
+void Soldier_Save (edict_t *ent);
+void Soldier_SaveAll (void);
+void Soldier_Shutdown (void);
+void Soldier_Escape (edict_t *ent);
+void Soldier_NewClass (edict_t *ent);
+void Soldier_RunFrame (void);
+void Soldier_Print (edict_t *ent);
+void Soldier_Disconnect (edict_t *ent);
+void Soldier_Think (edict_t *ent);
+void Soldier_AddXP (edict_t *ent, int amount);
+void Soldier_Kill (edict_t *killer, edict_t *victim);
+void Soldier_Death (edict_t *ent);
+void Death_Init (void);						// p_death.c: what killed him
+void Death_Clear (edict_t *ent);
+void Death_Hit (edict_t *ent, edict_t *by, int mod, int location, int damage, qboolean helmet);
+qboolean Death_Show (edict_t *ent, edict_t *killer);
+int Soldier_Skill (edict_t *ent, int skill);
+int Soldier_Level (edict_t *ent);
+float Soldier_MaxStamina (edict_t *ent);
+int Soldier_MaxHealth (edict_t *ent);
+int Soldier_Damage (edict_t *attacker, int damage, int mod);
+void Soldier_GiveMagazines (edict_t *ent, gitem_t *ammo, int mags);		// the ones he comes in with
+// p_guns.c: the numbers of the weapon of each class
+float Gun_Splash (edict_t *attacker, float dist, float radius);
+int Gun_Rounds (edict_t *ent, gitem_t *weapon, gitem_t *ammo);
+int Gun_Spread (edict_t *ent);
+int Gun_HipSpread (edict_t *ent);
+int Gun_Frames (edict_t *ent);
+int Gun_Mags (edict_t *ent);
+extern	cvar_t	*rocket_radius;
+void Classes_Level (void);		// p_classes.c
+void Spree_Level (void);		// p_spree.c: the flag of who kills several without dying
+void Spree_Print (edict_t *ent, const char *kills);
+void Cmd_Soldier_f (edict_t *ent);
+void Cmd_Skills_f (edict_t *ent);
+void Cover_Spawn (void);						// p_cover.c: sandbags, crates... on the open parts of the map
+void Cover_RunFrame (void);
+qboolean Cover_Blocks (vec3_t a, vec3_t b);		// what the traces for MASK_SOLID go through
+void Svcmd_Cover_f (void);
+void AI_NewMap (void);
+qboolean AI_CoverFits (vec3_t mins, vec3_t maxs);	// ai_nodes.c: the routes of the bots go on without what goes through that box
+void AI_CoverCut (vec3_t mins, vec3_t maxs);
+qboolean AI_NearNode (vec3_t p, float dist);
+int AI_RoutesMake (vec3_t *place, int num, vec3_t *apart, int max);
+qboolean Recoil_On (edict_t *ent);			// p_guns.c: his weapon has its kick there
+void Recoil_Shot (edict_t *ent);
+float Gun_Steady (edict_t *ent);			// the upgrade Handling: times the recoil...
+float Gun_AimWalk (edict_t *ent);			// ...and times the speed of his feet while he aims
+void Recoil_Frame (edict_t *ent);
+void Soldier_HudStats (edict_t *ent);
+void Soldier_Tell (edict_t *ent);			// how to see his soldier, once
+// p_talents.c: passives of each class
+enum { TALENT_NONE, TALENT_ADRENALINE, TALENT_RUNNER, TALENT_SAPPER, TALENT_FRESHCLIP, TALENT_QUICKMAG, TALENT_BIGDRUM,
+	TALENT_BULLDOZER, TALENT_RELOCATE, TALENT_BLOODTRAIL, TALENT_DEMOLITION, TALENT_SURGEON, TALENT_NAPALM, TALENT_COUNT,
+	// what a class does better, for no points
+	GAIN_AIM = TALENT_COUNT, GAIN_SUPPRESSION, GAIN_TOUGH, GAIN_GHOST, GAIN_SERRATED, GAIN_FIELDCRAFT, GAIN_PRESSURE, GAIN_RELOAD, GAIN_REGEN };
+void Class_Text (int mos, char *text, int size);			// what the class does better, in 32 letters
+int Soldier_Talent (edict_t *ent, int talent);				// rank; 0 for bots, observers and the modes without classes
+float Talents_Factor (edict_t *ent, int talent);			// 1 + what the ranks give, or his class (GAIN_...)
+int Talents_Scale (edict_t *ent, int talent, int amount);	// amount * factor, drawing the decimals
+int Talents_Damage (edict_t *targ, edict_t *attacker, int damage, int mod);
+int Talents_FirstBullet (edict_t *ent, int damage);
+void Talents_Shot (edict_t *ent);
+int Talents_Magazine (edict_t *ent, int rounds);			// before each frame of the weapon, and with 0 after it: the rounds that came back
+float Talents_Burn (edict_t *attacker);
+void Talents_Hit (edict_t *targ, edict_t *attacker, int damage, int mod);
+void Talents_Kill (edict_t *killer, edict_t *victim);
+float Talents_BlastRadius (edict_t *ent, edict_t *attacker, float radius);
+float Talents_Speed (edict_t *ent);
+void Talents_Menu (edict_t *ent);
+void Cmd_Mine_f (edict_t *ent);
+void Cmd_Wire_f (edict_t *ent);
+void Cmd_Mud_f (edict_t *ent);
+void Cmd_Hedgehog_f (edict_t *ent);
+void Cmd_Charge_f (edict_t *ent);
+void Cmd_Detonate_f (edict_t *ent);
+void Cmd_BearTrap_f (edict_t *ent);
+void Cmd_FakeBag_f (edict_t *ent);
+void Cmd_Smoke_f (edict_t *ent);
+void Cmd_Bandage_f (edict_t *ent);
+void Store_Userinfo (edict_t *ent, char *userinfo, qboolean connecting);	// p_store.c
+void Cmd_SoldierPassword_f (edict_t *ent);
+void Traps_Print (edict_t *owner);
+void Traps_Forget (edict_t *gone);
+void Traps_RemoveAll (void);
+void Traps_Move (edict_t *ent, usercmd_t *ucmd);
+void Traps_SpeedMax (edict_t *ent, int *speed);
+void Traps_HudStats (edict_t *ent);
+void DoObserverMode (edict_t *ent);
+struct pmenu_s;
+void M_MOS_Join (edict_t *ent, struct pmenu_s *p, int choice);		// choice: row of the menu, the class + 6
+void client_menu(edict_t *ent, int entry, char *text, int align, void *arg, void (*SelectFunc)(edict_t *ent, struct pmenu_s *entry, int choice));
+void MoneyBag_Precache (void);
+void MoneyBag_Drop (edict_t *self, edict_t *attacker);
 // g_vote.c: mapas de cada modo (FFA / Gun Game: ents/<mapa>_ffa.ent)
 const char *Mode_NextMap (const char *current);	// proximo mapa de la rotacion del modo, NULL fuera de esos modos
 const char *Mode_Label (void);					// "Gun Game" o "Free For All"
 int Mode_PreparedMaps (int vmode, const char **out, int max);	// mapas preparados para un modo (VMODE_*)
 qboolean Vote_MapPlayable (const char *map);	// el .bsp carga y tiene spawns de D-Day
 
+// the vote of the players ("vote map ..."), for the panel (p_panel.c)
+typedef struct
+{
+	char		*caller, what[64];
+	int			yes, no, needed, seconds;
+	int			mine;		// what he answered: 1 yes, -1 no, 0 nothing yet
+	qboolean	can;		// he has a vote
+} vote_view_t;
+qboolean Vote_IsOn (void);
+qboolean Vote_View (edict_t *ent, vote_view_t *v);		// false: there is none now
+qboolean Vote_WhyNot (edict_t *ent, char *why, int size);	// true: he cannot ask for one now
+int Vote_Maps (const char **out, int max);				// the ones he can ask for, without changing the mode
+void Vote_Propose (edict_t *ent, const char *map);
+void Vote_Answer (edict_t *ent, qboolean yes);
+#define BOTS_MOST	10							// the most that can be asked for in a vote
+void Vote_ProposeBots (edict_t *ent, int n);
+extern qboolean bot_leaving;					// ai/bot_spawn.c
+int Bots_Wanted (void);							// how many the server keeps now
+int Bots_Most (void);							// how many fit in it
+qboolean Bots_Turn (void);						// one of them can come in or leave in this frame
+
 // votacion de fin de mapa por secciones (mapvoting_modes 1): cada opcion lleva el modo en que se juega
 int MapVote_CurrentMode (void);		// modo de la partida que se esta jugando (VMODE_*)
 int MapVote_Seconds (void);			// duracion de la votacion de fin de mapa
 void MapVote_SetPendingMode (int vmode);	// el proximo mapa se juega en ese modo (VMODE_*)
 const char *MapVote_ModeLabel (int vmode);	// "normal", "Gun Game" o "Free For All"
+void MapVote_Cast (edict_t *ent, int option);	// his vote for the next map
+extern qboolean	vote_by_modes;
 void MapVote_ApplyMode (void);		// deja los cvars del modo ganador justo antes de cambiar de mapa (ExitLevel)
 // Free For All scoreboard pictures. The leading '/' makes them full paths: the client downloads the .png
 // itself (a plain name like "ffa_score" makes it ask for pics/ffa_score.pcx, which does not exist)
@@ -1447,6 +1619,7 @@ typedef struct
 	int		stat_human_deaths;
 	int		stat_bot_kills;
 	int		stat_bot_deaths;
+	int		credits;			// money taken from the bags of the dead players (p_moneybag.c)
 
 	char		*ip;
 
@@ -1716,6 +1889,7 @@ struct gclient_s
 	float       tornado_safe_until;  // sin dano por caida hasta aterrizar (o hasta este tiempo)
 
 	float		jump_stamina;
+	float		wire_time;		// next hit of the barbed wire
 	qboolean	jump_push;
 	qboolean	jump_stuck;
 	qboolean	jump_last;
@@ -2071,6 +2245,7 @@ void InitMOS_List(TeamS_t *team,SMos_t *mos_list);
 int FFA_FactionCount (void);
 char *FFA_FactionDll (int f);
 SMos_t *FFA_FactionMos (int f);
+gitem_t *FFA_WeaponOfClass(TeamS_t *team, int mos);
 gitem_t *FFA_FactionItem (int f, char *pickup_name);
 gitem_t *FFA_InsertFactionItem (int f, gitem_t *src);
 
@@ -2206,7 +2381,8 @@ typedef enum
 	SHOW_OBJECTIVES,
 	SHOW_OBJECTIVES_TEMP,
 	SHOW_MEDIC_SCREEN,
-	SHOW_SERVERIMG
+	SHOW_SERVERIMG,
+	SHOW_DEATH				// p_death.c, for the clients that are not ours
 } display_t;
 
 char	*last_maps_played[20];
@@ -2479,6 +2655,8 @@ gitem_t	*FindItemB(classnameb_t classnameb);
 void SelectSpawnPoint (edict_t *ent, vec3_t origin, vec3_t angles);
 void ShowServerImg (edict_t *ent);
 void M_ChooseMOS(edict_t *ent);
+TeamS_t *FFA_PickFaction(edict_t *ent);	// faction (skin and weapons only) with fewer players
+TeamS_t *TDM_PickTeam (edict_t *ent);	// p_tdm.c: the team that needs him
 void AI_PickLongRangeGoal(edict_t *self);
 void AI_ResetWeights(edict_t *ent);
 void AI_ResetNavigation(edict_t *ent);

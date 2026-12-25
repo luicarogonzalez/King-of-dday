@@ -26,6 +26,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 
 #include "g_local.h"
+#include "p_panel.h"
 
 void PMenu_Open(edict_t *ent, pmenu_t *entries, int cur, int num)
 {
@@ -89,6 +90,8 @@ void PMenu_Close(edict_t *ent)
 	if (!ent->client->menu)
 		return;
 
+	if (ent->client->menu->panel)
+		Panel_Closed(ent);
 
 	gi.TagFree(ent->client->menu);
 	ent->client->menu = NULL;
@@ -107,10 +110,11 @@ void PMenu_Update(edict_t *ent)
 	char string[1400];
 	int i;
 	pmenu_t *p;
-	int x;
+	int x, last_x = 32;
 	pmenuhnd_t *hnd;
 	char *t;
 	qboolean alt = false;
+	int step = 8;
 
 
 	//JABot[start]
@@ -125,6 +129,19 @@ void PMenu_Update(edict_t *ent)
 
 	hnd = ent->client->menu;
 
+	if (hnd->panel)		// it goes on its own (Panel_RunFrame)
+		return;
+
+	// up to 2 pixels between the lines, if all of them fit in the sheet: together they are hard to read
+	for (i = 0, p = hnd->entries; i < hnd->num; i++, p++) {
+		if (i && p->text && *(p->text) && *p->text != '^')
+			step = 200 / i;
+	}
+	if (step < 8)
+		step = 8;
+	if (step > 10)
+		step = 10;
+
 	strcpy(string, "xv 32 yv 8 picn inventory ");
 
 	for (i = 0, p = hnd->entries; i < hnd->num; i++, p++) {
@@ -135,7 +152,7 @@ void PMenu_Update(edict_t *ent)
 			alt = true;
 			t++;
 		}
-		sprintf(string + strlen(string), "yv %d ", 32 + i * 8);
+		sprintf(string + strlen(string), "yv %d ", 32 + i * step);
 		if (p->align == PMENU_ALIGN_CENTER)
 			x = 196/2 - strlen(t)*4 + 64;
 		else if (p->align == PMENU_ALIGN_RIGHT)
@@ -143,8 +160,11 @@ void PMenu_Update(edict_t *ent)
 		else
 			x = 64;
 
-		sprintf(string + strlen(string), "xv %d ",
-			x - ((hnd->cur == i) ? 8 : 0));
+		// the clients that are not ours take 1024 bytes: it only goes when it changes
+		x -= (hnd->cur == i) ? 8 : 0;
+		if (x != last_x)
+			sprintf(string + strlen(string), "xv %d ", x);
+		last_x = x;
 
 		if (hnd->cur == i)
 			sprintf(string + strlen(string), "string2 \"\x0d%s\" ", t);
@@ -172,6 +192,11 @@ void PMenu_Next(edict_t *ent)
 	}
 
 	hnd = ent->client->menu;
+
+	if (hnd->panel) {
+		Panel_Key(ent, PANEL_KEY_NEXT);
+		return;
+	}
 
 	if (hnd->cur < 0)
 		return; // no selectable entries
@@ -204,6 +229,11 @@ void PMenu_Prev(edict_t *ent)
 	}
 
 	hnd = ent->client->menu;
+
+	if (hnd->panel) {
+		Panel_Key(ent, PANEL_KEY_PREV);
+		return;
+	}
 
 	if (hnd->cur < 0)
 		return; // no selectable entries
@@ -238,6 +268,11 @@ void PMenu_Select(edict_t *ent)
 
 	hnd = ent->client->menu;
 
+	if (hnd->panel) {
+		Panel_Key(ent, PANEL_KEY_USE);
+		return;
+	}
+
 	if (hnd->cur < 0)
 		return; // no selectable entries
 
@@ -245,4 +280,24 @@ void PMenu_Select(edict_t *ent)
 
 	if (p->SelectFunc)
 		p->SelectFunc(ent, p, hnd->cur);
+}
+
+// "invdrop": where it means something, the opposite of selecting
+void PMenu_Drop(edict_t *ent)
+{
+	pmenuhnd_t *hnd = ent->client->menu;
+	pmenu_t *p;
+
+	if (hnd && hnd->panel)
+	{
+		Panel_Key(ent, PANEL_KEY_DROP);
+		return;
+	}
+	if (!hnd || hnd->cur < 0)
+		return;
+
+	p = hnd->entries + hnd->cur;
+
+	if (p->DropFunc)
+		p->DropFunc(ent, p, hnd->cur);
 }

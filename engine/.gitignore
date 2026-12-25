@@ -1,0 +1,5 @@
+Release
+*.cmd
+# The rules of the mod ignore files that the engine needs
+!*.sln
+!*.filters

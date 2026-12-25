@@ -43,7 +43,9 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 /***************/
 
 /* Time in seconds the entity on fire will burn. */
-#define BURN_TIME   30
+// at 10 of damage per second or so, 30 seconds were a sure death for one touch: shorter in the modes with classes
+extern cvar_t	*burn_time;
+#define BURN_TIME   (Mode_Classes() ? burn_time->value : 30)
 
 /* Default radius for fire splash damage. */
 #define RADIUS_FIRE_SPLASH   80

@@ -28,6 +28,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "ai/ai.h"
 #include "g_defines.h"
 #include "g_local.h"
+#include "p_panel.h"
 #include "g_maps.h"
 #include "game.h"
 #include "m_player.h"
@@ -770,6 +771,26 @@ void ClientObituary (edict_t *self, edict_t *inflictor, edict_t *attacker)
 				message = "was gunned down by";
 				message2 = "'s submachinegun";
 				break;
+			case MOD_MINE:
+				message = "stepped on";
+				message2 = "'s mine";
+				break;
+			case MOD_WIRE:
+				message = "was shredded by";
+				message2 = "'s barbed wire";
+				break;
+			case MOD_CHARGE:
+				message = "was blown up by";
+				message2 = "'s TNT charge";
+				break;
+			case MOD_FAKEBAG:
+				message = "got greedy with";
+				message2 = "'s trap bag";
+				break;
+			case MOD_BEARTRAP:
+				message = "stepped on";
+				message2 = "'s bear trap";
+				break;
 			case MOD_BROWNING:
 				message = "was browned by";
 				break;
@@ -1302,15 +1323,23 @@ void player_die (edict_t *self, edict_t *inflictor, edict_t *attacker, int damag
 		//self->client->deathfade = 1;
 		self->client->killer_yaw = self->s.angles[YAW]; //pbowens: always look forward
 		self->client->ps.pmove.pm_type = PM_DEAD;
-		ClientObituary (self, inflictor, attacker);
+		if (!bot_leaving)		// he goes home, nobody killed him
+			ClientObituary (self, inflictor, attacker);
 
 		//gi.sound(self, CHAN_WEAPON, gi.soundindex("misc/null.wav"), 1, ATTN_NORM, 0);
 
 		if (meansOfDeath != MOD_CHANGETEAM ||
 			meansOfDeath != MOD_CHANGETEAM_WOUNDED) {
-			if (deathmatch->value && !self->client->menu)
+			if (!Death_Show (self, attacker) && deathmatch->value && !self->client->menu)
 				Cmd_Help_f (self);		// show scores
 		}
+
+		if (!bot_leaving)
+		{
+			MoneyBag_Drop (self, attacker);
+			Gear_Drop (self, attacker);
+		}
+		Soldier_Death (self);
 
 		// kernel: drop the knives
 		if (knife_maxdrop->value)
@@ -1357,6 +1386,9 @@ void player_die (edict_t *self, edict_t *inflictor, edict_t *attacker, int damag
 		|| (meansOfDeath == MOD_G_SPLASH) 
 		|| (meansOfDeath == MOD_HG_SPLASH)		
 		|| (meansOfDeath == MOD_EXPLOSIVE)
+		|| (meansOfDeath == MOD_MINE)
+		|| (meansOfDeath == MOD_CHARGE)
+		|| (meansOfDeath == MOD_FAKEBAG)
 		|| (meansOfDeath == MOD_CRUSH)
 		|| (meansOfDeath == MOD_TANKHIT)
 		|| (meansOfDeath == MOD_TNT)
@@ -1516,6 +1548,7 @@ void InitClientPersistant (gclient_t *client)
 	float human_deaths_save = client->pers.stat_human_deaths;
 	float bot_kills_save = client->pers.stat_bot_kills;
 	float bot_deaths_save = client->pers.stat_bot_deaths;
+	int credits_save = client->pers.credits;
 	char *ip_save = client->pers.ip;
 	int afk_check_time;
 	vec3_t last_angles;
@@ -1553,6 +1586,7 @@ void InitClientPersistant (gclient_t *client)
 	client->pers.stat_human_deaths = human_deaths_save;
 	client->pers.stat_bot_kills = bot_kills_save;
 	client->pers.stat_bot_deaths = bot_deaths_save;
+	client->pers.credits = credits_save;
 	client->pers.ip = ip_save;
 
 
@@ -2092,6 +2126,10 @@ void Find_Mission_Start_Point(edict_t *ent)
 #define FFA_SPAWN_RECENT_PENALTY	100000
 #define FFA_SPOT_SLOTS				2048	// edict numbers that can be tracked
 
+#define FFA_GOOD_SPOTS				128
+
+#define TEAM_SPAWN_MARGIN			1000	// with teams, only the spots that are this near of being as good as the best one
+
 static float ffa_spot_used[FFA_SPOT_SLOTS];	// level.time each spawn point was last used, 0 = not used in this level
 
 // called when a Free For All level starts
@@ -2101,13 +2139,15 @@ void FFA_SpawnReset (void)
 }
 
 // Free For All: distance from a spot to the nearest player that is actually in play
-// (not observer, not in limbo, not dead), ignoring the player that is about to spawn
+// (not observer, not in limbo, not dead), ignoring the player that is about to spawn. With teams, to the nearest enemy.
+// A place that an enemy sees counts as one next to him
 static float FFA_PlayersRangeFromSpot (edict_t *self, vec3_t spot_origin)
 {
 	edict_t	*player;
 	vec3_t	v;
 	int		n;
 	float	dist, best = FFA_SPAWN_RANGE_CAP;
+	qboolean	seen = false;
 
 	for (n = 1; n <= maxclients->value; n++)
 	{
@@ -2117,24 +2157,56 @@ static float FFA_PlayersRangeFromSpot (edict_t *self, vec3_t spot_origin)
 			continue;
 		if (player->flyingnun || player->client->limbo_mode || player->deadflag || player->health <= 0)
 			continue;
+		if (OnSameTeam (player, self))
+			continue;
 
 		VectorSubtract (spot_origin, player->s.origin, v);
 		dist = VectorLength (v);
 		if (dist < best)
 			best = dist;
+
+		if (!seen)
+		{
+			vec3_t	eyes, head;
+
+			VectorCopy (player->s.origin, eyes);
+			eyes[2] += player->viewheight;
+			VectorCopy (spot_origin, head);
+			head[2] += 32;
+			seen = (gi.trace (eyes, vec3_origin, vec3_origin, head, player, MASK_OPAQUE).fraction == 1);
+		}
 	}
 
-	return best;
+	return seen ? best - FFA_SPAWN_RANGE_CAP : best;
 }
 
-// Free For All: spawn spots are not tied to a team. Picks randomly among the 3 spots
-// farthest from any player, searching every reinforcement/deathmatch spot of the map.
+// the spots of this name (Free For All), or NULL for all the ones of the team of the player
+static edict_t *FFA_NextSpot (edict_t *ent, edict_t *spot, char *name)
+{
+	if (name)
+		return G_Find (spot, FOFS(classname), name);
+
+	for (spot = spot ? spot + 1 : &g_edicts[game.maxclients + 1]; spot < &g_edicts[globals.num_edicts]; spot++)
+	{
+		if (TDM_OwnSpot (ent, spot))
+			return spot;
+	}
+	return NULL;
+}
+
+// Free For All: spawn spots are not tied to a team. Any of the ones that no player sees and that have nobody nearer than
+// ffa_spawn_far, at random: nobody can guess where the next one comes in. If there are fewer than 3 of those, among the
+// 3 spots farthest from any player. Every reinforcement/deathmatch spot of the map counts.
+// The modes with classes and teams: the same among the spots of his team, without the ones that are much worse (an enemy
+// sees them, somebody has just come in there)
 static edict_t *FFA_SelectSpawnPoint (edict_t *ent)
 {
 	static char *spotnames[] = {"info_player_deathmatch", "info_reinforcements_start", "info_reinforcements_nearest", NULL};
+	qboolean	teams = Mode_Teams ();
 	edict_t	*spot, *best[3];
-	float	bestdist[3], dist;
-	int		i, j, n, count, slot;
+	edict_t	*good[FFA_GOOD_SPOTS];
+	float	bestdist[3], dist, far = gi.cvar ("ffa_spawn_far", "600", 0)->value;
+	int		i, j, n, count, slot, goods = 0;
 
 	for (i = 0; i < 3; i++)
 	{
@@ -2142,10 +2214,10 @@ static edict_t *FFA_SelectSpawnPoint (edict_t *ent)
 		bestdist[i] = -2 * FFA_SPAWN_RECENT_PENALTY;	// below any score, even a penalized one
 	}
 
-	for (n = 0; spotnames[n]; n++)
+	for (n = 0; teams ? !n : (spotnames[n] != NULL); n++)
 	{
 		spot = NULL;
-		while ((spot = G_Find (spot, FOFS(classname), spotnames[n])) != NULL)
+		while ((spot = FFA_NextSpot (ent, spot, teams ? NULL : spotnames[n])) != NULL)
 		{
 			// the small random part breaks the ties (for example when nobody is in play every spot is equally far)
 			dist = FFA_PlayersRangeFromSpot (ent, spot->s.origin) + random() * FFA_SPAWN_TIE_JITTER;
@@ -2155,6 +2227,9 @@ static edict_t *FFA_SelectSpawnPoint (edict_t *ent)
 			if (slot >= 0 && slot < FFA_SPOT_SLOTS && ffa_spot_used[slot] > 0 &&
 				level.time - ffa_spot_used[slot] < FFA_SPAWN_RECENT_TIME)
 				dist -= FFA_SPAWN_RECENT_PENALTY;
+
+			if (!teams && dist > far && goods < FFA_GOOD_SPOTS)
+				good[goods++] = spot;
 
 			for (i = 0; i < 3; i++)
 			{
@@ -2173,12 +2248,16 @@ static edict_t *FFA_SelectSpawnPoint (edict_t *ent)
 		}
 	}
 
-	for (count = 0; count < 3 && best[count]; count++);
+	for (count = 0; count < 3 && best[count]; count++)
+	{
+		if (teams && bestdist[count] < bestdist[0] - TEAM_SPAWN_MARGIN)
+			break;
+	}
 
 	if (!count)
 		return NULL;
 
-	spot = best[(int)(random() * count) % count];
+	spot = goods >= 3 ? good[(int)(random() * goods) % goods] : best[(int)(random() * count) % count];
 
 	slot = spot - g_edicts;
 	if (slot >= 0 && slot < FFA_SPOT_SLOTS)
@@ -2192,7 +2271,7 @@ void Find_Mission_Start_Point(edict_t *ent, vec3_t origin, vec3_t angles)
 	edict_t	*spot = NULL;
 	int team = ent->client->resp.team_on->index;
 
-	if (G_IsFFA())
+	if (G_IsFFA() || Mode_Teams())
 	{
 		spot = FFA_SelectSpawnPoint(ent);
 		if (spot)
@@ -2247,7 +2326,7 @@ void Find_Mission_Start_Point(edict_t *ent, vec3_t origin, vec3_t angles)
 
 
 	// Free For All: no spawn point at all in the map, do not dereference NULL
-	if (!spot && G_IsFFA())
+	if (!spot && (G_IsFFA() || Mode_Teams()))
 	{
 		gi.dprintf ("Find_Mission_Start_Point: no spawn point found for %s, using the origin\n", ent->client->pers.netname);
 		VectorClear (origin);
@@ -2504,8 +2583,14 @@ void respawn (edict_t *self)
 
 	//if (deathmatch->value || coop->value)
 	//{
+		// the panel of our client stays open while he is dead: he comes in when he closes it
+		// (the one that says what killed him does not make him wait)
+		qboolean	panel = Panel_IsOpen (self);
+
 		CopyToBodyQue (self);
 		PutClientInServer (self);
+		if (panel)
+			Panel_Reopen (self);
 		// add a teleportation effect
 		//self->s.event = EV_PLAYER_TELEPORT;
 
@@ -2615,6 +2700,9 @@ void PutClientInServer (edict_t *ent)
 		memset (&resp, 0, sizeof(resp));
 	}
 
+	if (client->menu)
+		PMenu_Close (ent);
+
 	// clear everything but the persistant data
 	saved = client->pers;
 	memset (client, 0, sizeof(*client));
@@ -2662,7 +2750,7 @@ void PutClientInServer (edict_t *ent)
 	else
 	{
 		// Free For All: the map may not define any team, keep a valid model instead of crashing
-		if (G_IsFFA() && !team_list[0])
+		if (!team_list[0])
 			ent->model = "players/usa/tris.md2";
 		else
 		ent->model = va("players/%s/tris.md2", team_list[0]->teamid);
@@ -2764,7 +2852,7 @@ void PutClientInServer (edict_t *ent)
 	ent->die_time=0;
 	ent->client->limbo_mode=false;		//when you die, you enter the spirit world
 
-	ent->client->jump_stamina = JUMP_MAX;
+	ent->client->jump_stamina = Soldier_MaxStamina (ent);
 	ent->flyingnun = false;
 
 	ent->client->syncspeed = true;//faf:  so we're frozen when in death view
@@ -2967,6 +3055,8 @@ void ClientUserinfoChanged (edict_t *ent, char *userinfo)
 
 	//gi.dprintf("+ %s->userinfo changed\n", ent->client->pers.netname);
 
+	Store_Userinfo (ent, userinfo, false);	// takes the password of the soldier out of it
+
 	// check for malformed or illegal info strings
 	if (!Info_Validate(userinfo))
 	{
@@ -2988,7 +3078,8 @@ void ClientUserinfoChanged (edict_t *ent, char *userinfo)
 	{
 		char skin[64];
 
-		if (ent->client &&
+		// (not in use: between two maps, and his team is of the one before)
+		if (ent->client && ent->inuse &&
 			ent->client->resp.team_on && ent->client->resp.mos)
 		{
 			//faf:  has the mapper set a custom skin?
@@ -3036,6 +3127,7 @@ void ClientUserinfoChanged (edict_t *ent, char *userinfo)
 			}
 
 			gi.configstring (CS_PLAYERSKINS + playernum, va("%s\\%s", ent->client->pers.netname, skin));
+			Panel_Skin (ent, skin);
 
 			
 			
@@ -3117,6 +3209,10 @@ qboolean ClientConnect (edict_t *ent, char *userinfo)
 	char	*value, *f, *ip;
 
 	Killfeed_ClientConnect (ent);
+	ent->client->pers.credits = 0;	// not the ones of whoever had this slot before
+	Soldier_Clear (ent);
+	Death_Clear (ent);
+	Store_Userinfo (ent, userinfo, true);
 
 	// check to see if they are on the banned IP list
 	value = Info_ValueForKey (userinfo, "ip");
@@ -3164,7 +3260,7 @@ qboolean ClientConnect (edict_t *ent, char *userinfo)
 		//the client connect function gets called a number of times. we need to set
         //this variable up to allow functions to be called only once.
         Already_Done = 1;
-        InsertCmds(id_GameCmds, NUM_ID_CMDS, "id");
+        InsertCmds(id_GameCmds, num_id_GameCmds, "id");
 	}
 
 	// they can connect
@@ -3212,6 +3308,7 @@ void ClientDisconnect (edict_t *ent)
 		return;
 
 
+	Soldier_Escape (ent);
 	Vote_ClientDisconnect (ent);
 
 	if (!level.intermissiontime)
@@ -3231,6 +3328,7 @@ void ClientDisconnect (edict_t *ent)
 		Drop_Briefcase(ent, FindItemB(ITEM_BRIEFCASE));
 
 	RemoveHealthpacks (ent);
+	Soldier_Disconnect (ent);
 
 
 
@@ -3339,7 +3437,7 @@ void ClientSetMaxSpeed (edict_t *ent, qboolean sync)
 					if (!truesight)
 						speed_new[i] = speed_standard[i] * ent->client->speedmod;
 					else
-						speed_new[i] = speed_standard[i] * ent->client->speedmod/TRUESIGHT_FACTOR;
+						speed_new[i] = speed_standard[i] * ent->client->speedmod*Gun_AimWalk (ent)/TRUESIGHT_FACTOR;
 
 			
 				
@@ -3350,7 +3448,7 @@ void ClientSetMaxSpeed (edict_t *ent, qboolean sync)
 					if (!truesight)
 						speed_new[i] = speed_standard[i] * ent->client->speedmod;
 					else
-						speed_new[i] = speed_standard[i] * ent->client->speedmod/TRUESIGHT_FACTOR;
+						speed_new[i] = speed_standard[i] * ent->client->speedmod*Gun_AimWalk (ent)/TRUESIGHT_FACTOR;
 					
 					if (ent->client->pers.weapon && 
 						ent->client->pers.weapon->position == LOC_H_MACHINEGUN)
@@ -3403,6 +3501,8 @@ void ClientSetMaxSpeed (edict_t *ent, qboolean sync)
 
 
 
+
+	Traps_SpeedMax (ent, speed_new);	// inside the wire or the mud
 
 	for (i = 0; i <3; i++)
 	{
@@ -4211,17 +4311,19 @@ void ClientThink (edict_t *ent, usercmd_t *ucmd)
 		//gi.dprintf(" jump_push: %i\n",  client->jump_push);
         //gi.dprintf("    upmove: %i\n",  ucmd->upmove);
 
+		// a player is left at his limit, running: until the client knows that he is slower now (a wound), it was a stop
+		// to the walking speed for as long as his ping. The bots always ask for more, theirs stays as it was
 		if (ucmd->forwardmove >  (ent->client->speedmax[0] * 2)) // run
-			ucmd->forwardmove =   ent->client->speedmax[0];
+			ucmd->forwardmove =   ent->client->speedmax[0] * (ent->ai ? 1 : 2);
 		
 		if (ucmd->forwardmove <  -(ent->client->speedmax[0] * 2)) // run
-			ucmd->forwardmove =   -ent->client->speedmax[0];
+			ucmd->forwardmove =   -ent->client->speedmax[0] * (ent->ai ? 1 : 2);
 
 		if (ucmd->sidemove    >  (ent->client->speedmax[1] * 2)) // run
-			ucmd->sidemove    =   ent->client->speedmax[1];
+			ucmd->sidemove    =   ent->client->speedmax[1] * (ent->ai ? 1 : 2);
 
 		if (ucmd->sidemove    <  -(ent->client->speedmax[1] * 2)) // run
-			ucmd->sidemove    =   -ent->client->speedmax[1];
+			ucmd->sidemove    =   -ent->client->speedmax[1] * (ent->ai ? 1 : 2);
 
 
 		if (client->jump_stamina <= JUMP_MINIMUM) 
@@ -4429,6 +4531,7 @@ void ClientThink (edict_t *ent, usercmd_t *ucmd)
 	}
 
 
+	Traps_Move (ent, ucmd);	// slower inside the wire and the mud (p_traps.c)
 	pm.cmd = *ucmd;
 
 	pm.trace = PM_trace;	// adds default parms
@@ -4803,7 +4906,7 @@ void ClientBeginServerFrame (edict_t *ent)
 
 	client = ent->client;
 
-	if (G_IsFFA())
+	if (G_IsFFA() || Mode_Classes())
 	{
 		FFA_JoinPlayer(ent);
 
@@ -4995,15 +5098,18 @@ void ClientBeginServerFrame (edict_t *ent)
 	if (level.framenum > (10 * (int)G_LobbyTime(delay))  &&
 	(ent->client->limbo_mode) &&
 	(ent->leave_limbo_time < level.time) &&
-	(ent->client->menu == 0))  // so you dont spawn while choosing a class
+	(ent->client->menu == 0 || Panel_Passing (ent)))  // so you dont spawn while choosing a class
 	{
 		if (ent->client->resp.team_on)
 		{
 				if (ent->client->resp.newmos ||
 				ent->client->resp.mos)
 				{
+					PMenu_Close (ent);		// Panel_Passing
 					EndObserverMode(ent); //faf
 				}
+				else if (Mode_Classes())
+					M_ChooseMOS(ent);
 				else if (!ent->client->display_info)
 					ChooseTeam(ent);
 		}
@@ -5237,7 +5343,9 @@ void Write_Player_Stats (edict_t *ent)
 
 	if (!fn)
 	{
-		gi.error ("Couldn't open %s, you may need to create a 'dday/stats' folder.", filename);
+		// not worth bringing the server down: only the stats of this player are lost
+		gi.dprintf ("Couldn't open %s, you may need to create a 'dday/stats' folder.\n", filename);
+		return;
 	}
 
 	fprintf (fn, "%s\n", ent->client->pers.netname);

@@ -26,6 +26,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 
 #include "g_local.h"
+#include "p_soldier.h"
+#include "p_panel.h"
 #include "g_maps.h"
 #include "q_shared.h"
 #include <ctype.h> // Faltaba esta libreria para poder utilizar tolower - ZeRo
@@ -74,6 +76,12 @@ void Svcmd_Teamswitch_f (void)
 	}
 	else
 		return;
+
+	if (Mode_Teams())
+	{
+		TDM_ChangeTeam(ent, team);
+		return;
+	}
 
 
 
@@ -423,7 +431,7 @@ void SetupCampaign (qboolean restart)
 		return;
 
 	// Free For All: campaigns depend on team victories, so they are not used
-	if (G_IsFFA())
+	if (G_IsFFA() || Mode_Classes())
 		return;
 
 
@@ -622,6 +630,7 @@ void StartCount(int seconds)
 		// kernel: remove sandbags, live grenades and TNT
 		RemoveSandbags();
 		RemoveTimeBombs();
+		Traps_RemoveAll();
 
 		// kernel: check if there are players outside their spawn protect areas
 		for (i = 1; i <= maxclients->value; i++)
@@ -678,6 +687,140 @@ void Svcmd_Timeleft_f()
 
 
 // evil: command for kill a player by id
+// sv givexp <id> <amount>: experience for the class he is playing
+static void SVCmd_GiveXP_f (void)
+{
+	int		id = atoi (gi.argv(2));
+	edict_t	*player = &g_edicts[id + 1];
+
+	if (gi.argc() < 4 || id < 0 || id >= maxclients->value || !player->inuse || !player->client)
+	{
+		gi.cprintf (NULL, PRINT_HIGH, "Usage: sv givexp <player_id> <amount>\n");
+		return;
+	}
+	Soldier_AddXP (player, atoi (gi.argv(3)));
+	gi.cprintf (NULL, PRINT_HIGH, "%s: level %i\n", player->client->pers.netname, Soldier_Level (player));
+}
+
+// sv givecredits <id> <amount>
+static void SVCmd_GiveCredits_f (void)
+{
+	int		id = atoi (gi.argv(2)), n;
+	edict_t	*player = &g_edicts[id + 1];
+
+	if (gi.argc() < 4 || id < 0 || id >= maxclients->value || !player->inuse || !player->client)
+	{
+		gi.cprintf (NULL, PRINT_HIGH, "Usage: sv givecredits <player_id> <amount>\n");
+		return;
+	}
+	n = player->client->pers.credits + atoi (gi.argv(3));
+	player->client->pers.credits = (n < 0) ? 0 : (n > 32000) ? 32000 : n;		// as MoneyBag_Touch
+	gi.cprintf (NULL, PRINT_HIGH, "%s: %i credits\n", player->client->pers.netname, player->client->pers.credits);
+}
+
+// sv soldier <id>: state of a player. sv tele <id> <x> <y> <z> [yaw] [pitch]: moves him there. Both for the tests
+static void SVCmd_Soldier_f (qboolean tele)
+{
+	int		id = atoi (gi.argv(2));
+	edict_t	*player = &g_edicts[id + 1];
+
+	if (gi.argc() < (tele ? 6 : 3) || id < 0 || id >= maxclients->value || !player->inuse || !player->client)
+	{
+		gi.dprintf ("Usage: sv soldier <player_id> | sv tele <player_id> <x> <y> <z>\n");
+		return;
+	}
+	if (tele)
+	{
+		gi.unlinkentity (player);
+		VectorSet (player->s.origin, atof (gi.argv(3)), atof (gi.argv(4)), atof (gi.argv(5)));
+		VectorCopy (player->s.origin, player->s.old_origin);
+		VectorClear (player->velocity);
+		if (gi.argc() > 6)
+		{
+			vec3_t	look;
+			int		i;
+
+			VectorSet (look, atof (gi.argv(7)), atof (gi.argv(6)), 0);
+			for (i = 0; i < 3; i++)
+				player->client->ps.pmove.delta_angles[i] = ANGLE2SHORT(look[i] - player->client->resp.cmd_angles[i]);
+			VectorCopy (look, player->client->ps.viewangles);
+			VectorCopy (look, player->client->v_angle);
+		}
+		gi.linkentity (player);
+	}
+	Soldier_Print (player);
+}
+
+qboolean hmgvisible (edict_t *self, edict_t *other);		// ai_class_dmbot.c
+
+// sv sees <id> <id>: would a bot in the place of the first one see the second one? And with a machine gun? For the tests
+static void SVCmd_Sees_f (void)
+{
+	int		a = atoi (gi.argv(2)), b = atoi (gi.argv(3));
+
+	if (gi.argc() < 4 || a < 0 || b < 0 || a >= maxclients->value || b >= maxclients->value || !g_edicts[a + 1].inuse || !g_edicts[b + 1].inuse)
+		gi.dprintf ("Usage: sv sees <player_id> <player_id>\n");
+	else
+		gi.dprintf ("sees %i %i\n", visible (&g_edicts[a + 1], &g_edicts[b + 1]), hmgvisible (&g_edicts[a + 1], &g_edicts[b + 1]));
+}
+
+// sv gun <id>: the weapon in the hands of a player or a bot. For the tests
+static void SVCmd_Gun_f (void)
+{
+	int		id = atoi (gi.argv(2));
+	edict_t	*player = &g_edicts[id + 1];
+	gitem_t	*item;
+
+	if (gi.argc() < 3 || id < 0 || id >= maxclients->value || !player->inuse || !player->client || !player->client->resp.team_on ||
+		!(item = player->client->pers.weapon))
+	{
+		gi.dprintf ("Usage: sv gun <player_id>, of somebody with a weapon\n");
+		return;
+	}
+	gi.dprintf ("%s: %s class %i weapon %s rounds %i mags %i speed %i models %s %s\n", player->client->pers.netname,
+		player->client->resp.team_on->teamid, player->client->resp.mos, item->pickup_name,
+		player->client->p_rnd ? *player->client->p_rnd : 0, player->client->pers.inventory[player->client->ammo_index],
+		player->client->speedmax[0] * (player->ai ? 1 : 2), item->view_model, item->world_model);
+}
+
+// sv hurt <id> <attacker id> <damage> <mod> <times> [head|chest|stomach|leg|feet] [more]: one player hurts another, in the leg if it is a bullet,
+// with full health and no wounds before each time, unless there is "more" at the end. For the tests
+static void SVCmd_Hurt_f (void)
+{
+	int		id = atoi (gi.argv(2)), by = atoi (gi.argv(3)), times = atoi (gi.argv(6)), i, lost = 0, bleeding = 0, wounds = 0;
+	edict_t	*player = &g_edicts[id + 1], *attacker = &g_edicts[by + 1];
+	vec3_t	point;
+
+	// not in the wait to come in again: nothing of the game reaches him there, and dead in it he would stay so
+	if (gi.argc() < 7 || id < 0 || id >= maxclients->value || !player->inuse || !player->client || !Soldier_InPlay (player) ||
+		by < 0 || by >= maxclients->value || !attacker->inuse || !attacker->client)
+	{
+		gi.dprintf ("Usage: sv hurt <player_id> <attacker_id> <damage> <mod> <times> [head|chest|stomach|leg|feet] [more]\n");
+		return;
+	}
+	for (i = 0; i < times && player->health > 0; i++)
+	{
+		int		health;
+
+		if (strcmp (gi.argv(8), "more"))
+		{
+			player->health = Soldier_MaxHealth (player);
+			player->wound_location = 0;
+			player->die_time = 0;
+			Soldier_Get (player)->no_bleed = 0;
+		}
+		health = player->health;
+		VectorCopy (player->s.origin, point);
+		point[2] += player->mins[2] + (!strcmp (gi.argv(7), "head") ? 48 : !strcmp (gi.argv(7), "chest") ? 36 :
+			!strcmp (gi.argv(7), "stomach") ? 27 : !strcmp (gi.argv(7), "feet") ? 5 : 16);
+		T_Damage (player, attacker, attacker, vec3_origin, point, vec3_origin, atoi (gi.argv(4)), 0, 0, atoi (gi.argv(5)));
+		lost += health - player->health;
+		bleeding += ((player->wound_location & WIRE_WOUND) != 0);
+		wounds += (player->die_time != 0);
+	}
+	gi.dprintf ("hurt %i times: %i health, %i bleeding, %i wounds that bleed\n", i, lost, bleeding, wounds);
+}
+
 void SVCmd_KillPlayer_f()
 {
 	char* playerIdStr = gi.argv(2);
@@ -697,7 +840,7 @@ void SVCmd_KillPlayer_f()
 
 	// kernel: when using client ids we need to sum 1 to get the right client
 	edict_t* player = &g_edicts[player_id + 1];
-	if (!player->inuse || !player->client)
+	if (!player->inuse || !player->client || !player->client->resp.team_on)	// an observer has no team: it stopped the server
 	{
 		gi.cprintf(NULL, PRINT_HIGH, "El jugador con ID %d no está en juego o no es valido.\n", player_id);
 		return;
@@ -988,6 +1131,38 @@ void	ServerCommand (void)
 		SVCmd_ListPlayers_f();
 	else if (Q_stricmp(cmd, "nextmap") == 0)
 		Svcmd_NextMap();
+	else if (Q_stricmp(cmd, "soldier") == 0)
+		SVCmd_Soldier_f(false);
+	else if (Q_stricmp(cmd, "panel") == 0)
+	{
+		if (atoi (gi.argv(2)) >= 0 && atoi (gi.argv(2)) < maxclients->value)
+			Panel_Print(&g_edicts[atoi (gi.argv(2)) + 1]);
+	}
+	else if (Q_stricmp(cmd, "gear") == 0)
+		SVCmd_Gear_f();
+	else if (Q_stricmp(cmd, "gun") == 0)
+		SVCmd_Gun_f();
+	else if (Q_stricmp(cmd, "sees") == 0)
+		SVCmd_Sees_f();
+	else if (Q_stricmp(cmd, "hurt") == 0)
+		SVCmd_Hurt_f();
+	else if (Q_stricmp(cmd, "tele") == 0)
+		SVCmd_Soldier_f(true);
+	else if (Q_stricmp(cmd, "traps") == 0 && Q_stricmp(gi.argv(2), "clear") == 0)
+		Traps_RemoveAll ();
+	else if (Q_stricmp(cmd, "traps") == 0)	// sv traps [player_id]: what is on the ground
+		Traps_Print ((gi.argc() > 2 && atoi (gi.argv(2)) >= 0 && atoi (gi.argv(2)) < maxclients->value) ? &g_edicts[atoi (gi.argv(2)) + 1] : NULL);
+	else if (Q_stricmp(cmd, "cover") == 0)
+		Svcmd_Cover_f ();
+	else if (Q_stricmp(cmd, "tdm") == 0)
+		TDM_Print ();
+	else if (Q_stricmp(cmd, "givexp") == 0)
+		SVCmd_GiveXP_f();
+	else if (Q_stricmp(cmd, "givecredits") == 0)
+		SVCmd_GiveCredits_f();
+	else if (Q_stricmp(cmd, "spree") == 0 && gi.argc() > 2 && atoi (gi.argv(2)) >= 0 && atoi (gi.argv(2)) < maxclients->value &&
+		g_edicts[atoi (gi.argv(2)) + 1].inuse)
+		Spree_Print (&g_edicts[atoi (gi.argv(2)) + 1], gi.argv(3));
 	else if (Q_stricmp(cmd, "killplayer") == 0)
 		SVCmd_KillPlayer_f();
 	else if (Q_stricmp(cmd, "freeze") == 0)

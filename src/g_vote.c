@@ -4,14 +4,17 @@
  * No es la votacion del final del mapa (mapvoting): esta la abre un jugador
  * cuando quiere, con la misma sintaxis que usaba q2admin en los servers viejos:
  *
- *   vote map <mapa>     propone cambiar a ese mapa en modo normal (el que propone vota si)
- *   vote normal <mapa>  lo mismo que vote map
+ *   vote map <mapa>     propone cambiar a ese mapa, en el modo que se esta jugando (el que propone vota si)
+ *   vote normal <mapa>  en modo normal, si vote_modes tiene la palabra normal; si no, lo mismo que vote map
  *   vote gungame <mapa> propone cambiar a ese mapa en Gun Game (si vote_modes lo permite)
  *   vote ffa <mapa>     idem en Free For All clasico
  *   vote restart        propone reiniciar el mapa actual
+ *   vote bots <n>       propone jugar con n bots (0 = sin bots), sin cambiar de mapa. Cuando se va toda la
+ *                       gente vuelven los del server.cfg (bots, alliedlevel, axislevel)
  *   vote yes | no       vota la propuesta en curso (tambien "si")
  *   vote maps [texto]   busca entre los mapas del servidor
- *   vote                muestra la votacion en curso o la ayuda
+ *   vote                abre el menu con los mapas (o con Yes y No si hay una votacion). En un cliente sin
+ *                       paneles, escribe la lista de mapas
  *
  * Votan solo los jugadores humanos que estan en un equipo (no espectadores ni
  * bots). Se aprueba cuando los "si" superan el porcentaje de esos jugadores; si
@@ -29,8 +32,8 @@
  *
  * Mapas: cualquier .bsp de dday/maps que sea de D-Day (tiene spawns de equipo
  * en el .bsp o en ents/<mapa>.ent). Sin distinguir mayusculas.
- * vote map / vote normal siempre juega el mapa en modo normal: desde FFA / Gun Game vuelve al
- * modo normal (con mapvoting y sv_maplist del server.cfg, ver Vote_ToNormal). vote gungame / ffa
+ * vote normal desde FFA / Gun Game vuelve al modo normal (con mapvoting y sv_maplist del server.cfg,
+ * ver Vote_ToNormal). vote gungame / ffa
  * solo acepta mapas preparados para ese modo (ents/<mapa>_ffa.ent) y no se usa en torneo.
  * Despues del mapa votado todo sigue como siempre (votacion de fin de mapa, rotacion del modo).
  * En torneo el aviso de como votar sale solo al inicio y al final del mapa.
@@ -39,6 +42,7 @@
  */
 
 #include "g_local.h"
+#include "p_panel.h"
 #include <ctype.h>
 #include <stdarg.h>
 
@@ -54,6 +58,7 @@
 
 #define VTYPE_MAP		0
 #define VTYPE_RESTART	1
+#define VTYPE_BOTS		2
 
 #define VOTE_REMIND		10		// cada cuantos segundos se recuerda la votacion
 #define VOTE_MAX_MAPS	2048
@@ -94,6 +99,7 @@ static struct
 	int			type;
 	char		map[MAX_QPATH];		// mapa propuesto (el actual si es restart)
 	int			vmode;				// modo en que se juega el mapa propuesto (VMODE_*)
+	int			bots;				// VTYPE_BOTS: how many
 	qboolean	to_normal;			// se vota el modo normal estando en FFA / Gun Game
 	char		caller[32];
 	int			caller_slot;
@@ -103,9 +109,19 @@ static struct
 	byte		choice[MAX_CLIENTS];	// por slot de cliente
 } vote;
 
+// how many bots play
+static qboolean	bots_changed;			// by a vote
+static char		bots_before[3][16];		// bots, alliedlevel, axislevel of the server
+static int		bots_alone;				// frames without people
+static int		bots_hurry;				// they come in one each second until this frame, not one each four
+
 // mapas del servidor (se leen una vez por mapa, al primer uso)
 static char	vote_maps[VOTE_MAX_MAPS][MAX_QPATH];
 static int	vote_nummaps = -1;
+
+// the ones of the panel, as indexes of the list above (they are looked for in the disk once in each level)
+#define VIEW_MAPS		20
+static int	view_maps[VIEW_MAPS], view_nummaps = -1;
 
 void Vote_Init (void)
 {
@@ -121,9 +137,67 @@ void Vote_Init (void)
 void Vote_Reset (void)
 {
 	memset (&vote, 0, sizeof(vote));
+	bots_hurry = 0;
 	vote_nummaps = -1;	// por si subieron mapas nuevos
 	next_announce = 45;	// primer aviso a los 45 s del mapa
+	view_nummaps = -1;
 	end_announced = false;
+}
+
+/*
+==============================================================================
+Bots: how many play, while the match goes on. The ones of server.cfg come back when all the people have left
+==============================================================================
+*/
+
+int Bots_Wanted (void)
+{
+	return bots->value ? (int)(alliedlevel->value + axislevel->value) : 0;
+}
+
+int Bots_Most (void)
+{
+	int		most = game.maxclients - 4;		// some places are always for people
+
+	return (most < 0) ? 0 : (most > BOTS_MOST) ? BOTS_MOST : most;
+}
+
+// for the frames in which a bot can come in or leave
+qboolean Bots_Turn (void)
+{
+	return (level.framenum % ((level.framenum < 300 || level.framenum < bots_hurry) ? 10 : 40) == 1);
+}
+
+static void Bots_Set (int n)
+{
+	if (!bots_changed)
+	{
+		Com_sprintf (bots_before[0], sizeof(bots_before[0]), "%s", bots->string);
+		Com_sprintf (bots_before[1], sizeof(bots_before[1]), "%s", alliedlevel->string);
+		Com_sprintf (bots_before[2], sizeof(bots_before[2]), "%s", axislevel->string);
+	}
+	bots_changed = true;
+	bots_alone = 0;
+	bots_hurry = level.framenum + 10 * BOTS_MOST + 20;
+	gi.cvar_set ("alliedlevel", va ("%i", (n + 1) / 2));
+	gi.cvar_set ("axislevel", va ("%i", n / 2));
+	gi.cvar_set ("bots", n ? "1" : "0");
+}
+
+static qboolean Vote_AnyHuman (void);
+
+static void Bots_RunFrame (void)
+{
+	if (!bots_changed)
+		return;
+	bots_alone = Vote_AnyHuman () ? 0 : bots_alone + 1;
+	if (bots_alone < 300)
+		return;
+	bots_changed = false;
+	gi.cvar_set ("bots", bots_before[0]);
+	gi.cvar_set ("alliedlevel", bots_before[1]);
+	gi.cvar_set ("axislevel", bots_before[2]);
+	gi.dprintf ("bots: nobody is left, back to %i\n", Bots_Wanted ());
 }
 
 /*
@@ -141,13 +215,17 @@ static void Vote_HowTo (edict_t *ent)
 	char		modes[128], l1[256];
 
 	Vote_ModeUsage (modes, sizeof(modes), ", ");
-	Com_sprintf (l1, sizeof(l1), "Votaciones: en la consola escribe vote map <mapa>%s, "
-		"vote yes o vote no (vote maps <texto> busca mapas).\n", modes);
+	if (ent && Panel_HasClient (ent))
+		Com_sprintf (l1, sizeof(l1), "Para votar un mapa: escribe vote en la consola, o abre tu menu y la pestana Vote.\n");
+	else
+		Com_sprintf (l1, sizeof(l1), "Para votar un mapa: escribe vote en la consola, o vote map <mapa>%s.\n", modes);
 
 	if (ent)
 		safe_cprintf (ent, PRINT_HIGH, "%s", l1);
 	else
 		safe_bprintf (PRINT_HIGH, "%s", l1);
+	if (ent && HumanPlayerCount () < 2 && !Bots_Wanted () && Bots_Most ())
+		safe_cprintf (ent, PRINT_HIGH, "No hay nadie mas: en ese mismo menu puedes poner bots (o escribe vote bots 6).\n");
 }
 
 // desde ClientBeginDeathmatch (cada mapa): solo la primera vez que entra al server
@@ -449,12 +527,16 @@ static const char *Mode_FileFormat (void)
 {
 	if (G_IsFFA ())
 		return "ents/%s_ffa.ent";
+	if (G_IsTDM ())
+		return "ents/%s_tdm.ent";
 	return NULL;
 }
 
 // nombre del modo para los mensajes
 const char *Mode_Label (void)
 {
+	if (G_IsTDM ())
+		return "Team Deathmatch";
 	return (ffa_gungame && ffa_gungame->value) ? "Gun Game" : "Free For All";
 }
 
@@ -479,7 +561,7 @@ static qboolean Mode_FileExists (const char *fmt, const char *map)
 	return true;
 }
 
-// mapas del servidor preparados para el modo actual (en orden alfabetico); 0 fuera de esos modos
+// mapas del modo actual: los de sv_maplist que estan en el servidor, o los preparados para el modo (en orden alfabetico); 0 fuera de esos modos
 static int Mode_Maps (int *idx, int max)
 {
 	const char	*fmt = Mode_FileFormat ();
@@ -488,14 +570,32 @@ static int Mode_Maps (int *idx, int max)
 	if (!fmt)
 		return 0;
 	Vote_LoadMaps ();
+
+	// the list of the server rules, in its order. Without it, the maps prepared for the mode
+	if (sv_maplist->string[0] && strcmp (sv_maplist->string, "txt"))
+	{
+		char	list[1024], *t;
+
+		Com_sprintf (list, sizeof(list), "%s", sv_maplist->string);
+		for (t = strtok (list, " ,\n\r"); t && n < max; t = strtok (NULL, " ,\n\r"))
+			for (i = 0; i < vote_nummaps; i++)
+				if (!Q_stricmp (vote_maps[i], t))
+				{
+					idx[n++] = i;
+					break;
+				}
+		if (n)
+			return n;
+	}
+
 	for (i = 0; i < vote_nummaps && n < max; i++)
 		if (Mode_FileExists (fmt, vote_maps[i]))
 			idx[n++] = i;
 	return n;
 }
 
-// proximo mapa de la rotacion del modo: el siguiente al actual en orden alfabetico (o el primero si
-// el actual no esta preparado). NULL fuera de FFA / Gun Game o si no hay ningun mapa preparado.
+// proximo mapa de la rotacion del modo: el siguiente al actual en la lista (o el primero si
+// el actual no esta). NULL fuera de FFA / Gun Game o si no hay ningun mapa preparado.
 const char *Mode_NextMap (const char *current)
 {
 	int idx[VOTE_MAX_MAPS], n = Mode_Maps (idx, VOTE_MAX_MAPS), i;
@@ -600,7 +700,7 @@ static qboolean Vote_ModeAllowed (int vmode)
 	char		tok[32];
 	int			n;
 
-	if (vmode == VMODE_NORMAL)
+	if (vmode == VMODE_NORMAL || vmode == MapVote_CurrentMode ())	// el que se esta jugando sigue
 		return true;
 	while (*p)
 	{
@@ -623,7 +723,7 @@ static void Vote_ModeUsage (char *out, int size, const char *sep)
 
 	out[0] = '\0';
 	for (i = 2; vote_mode_words[i].word; i++)
-		if (Vote_ModeAllowed (vote_mode_words[i].vmode))
+		if (Vote_ModeAllowed (vote_mode_words[i].vmode) && vote_mode_words[i].vmode != MapVote_CurrentMode ())
 		{
 			Vote_Cat (out, sep, size);
 			Vote_Cat (out, "vote ", size);
@@ -653,18 +753,18 @@ static void Vote_PrintMaps (edict_t *ent, const char *filter)
 		return;
 	}
 	cur = MapVote_CurrentMode ();
-	if (cur != VMODE_NORMAL)
+	if (cur != VMODE_NORMAL && !filter[0])
 	{
-		Mode_MapListFor (cur, line, sizeof(line));
-		if (Vote_ModeAllowed (cur))
-			safe_cprintf (ent, PRINT_HIGH, "En %s se juegan: %s. Para seguir en %s: vote %s <mapa>. "
-				"vote map <mapa> vuelve al modo normal.\n", MapVote_ModeLabel (cur), line[0] ? line : "(ninguno)",
-				MapVote_ModeLabel (cur), Vote_WordOfMode (cur));
-		else
-			safe_cprintf (ent, PRINT_HIGH, "En %s se juegan: %s. vote map <mapa> vuelve al modo normal.\n",
-				MapVote_ModeLabel (cur), line[0] ? line : "(ninguno)");
-		if (!filter[0])
-			return;
+		int		idx[VOTE_MAX_MAPS], n = Mode_Maps (idx, VOTE_MAX_MAPS);
+
+		line[0] = '\0';
+		for (i = 0; i < n; i++)
+		{
+			Vote_Cat (line, i ? ", " : "", sizeof(line));
+			Vote_Cat (line, vote_maps[idx[i]], sizeof(line));
+		}
+		safe_cprintf (ent, PRINT_HIGH, "En %s se juegan: %s. Vota con: vote map <mapa>\n", MapVote_ModeLabel (cur), line[0] ? line : "(ninguno)");
+		return;
 	}
 	if (!filter[0])
 	{
@@ -744,7 +844,9 @@ static const char *Vote_What (void)
 {
 	static char buf[MAX_QPATH + 64];
 
-	if (vote.type == VTYPE_RESTART)
+	if (vote.type == VTYPE_BOTS)
+		Com_sprintf (buf, sizeof(buf), vote.bots ? "jugar con %i bots" : "jugar sin bots", vote.bots);
+	else if (vote.type == VTYPE_RESTART)
 		Com_sprintf (buf, sizeof(buf), "reiniciar %s", vote.map);
 	else if (vote.vmode != VMODE_NORMAL)
 		Com_sprintf (buf, sizeof(buf), "cambiar a %s en %s", vote.map, MapVote_ModeLabel (vote.vmode));
@@ -877,6 +979,12 @@ static void Vote_End (qboolean passed, const char *why)
 	Vote_Center ("Votacion APROBADA\n\n%s", Vote_What ());
 	gi.dprintf ("vote: aprobado %s (propuso %s)\n", Vote_What (), vote.caller);
 
+	if (vote.type == VTYPE_BOTS)
+	{
+		Bots_Set (vote.bots);
+		return;
+	}
+
 	if (vote.type == VTYPE_MAP)
 	{
 		if (vote.to_normal)
@@ -928,7 +1036,7 @@ static void Vote_Help (edict_t *ent)
 
 	Vote_ModeUsage (modes, sizeof(modes), " | ");
 	safe_cprintf (ent, PRINT_HIGH,
-		"Uso: vote map <mapa>%s | vote restart | vote yes | vote no\n"
+		"Uso: vote map <mapa>%s | vote bots <cuantos> | vote restart | vote yes | vote no\n"
 		"\"vote maps <texto>\" busca mapas%s.\n",
 		modes, modes[0] ? " (\"vote maps gungame\": los de ese modo)" : "");
 }
@@ -944,10 +1052,10 @@ static void Vote_Start (edict_t *ent, int type)
 	vote.end_time = level.time + (vote_time->value > 5 ? vote_time->value : 5);
 	vote.next_remind = level.time + VOTE_REMIND;
 
-	safe_bprintf (PRINT_HIGH, "%s propone %s. Escribe \"vote yes\" o \"vote no\" en la consola.\n",
+	safe_bprintf (PRINT_HIGH, "%s propone %s. Escribe vote para abrir el menu, o vote yes / vote no.\n",
 		vote.caller, Vote_What ());
 	gi.dprintf ("vote: %s propone %s\n", vote.caller, Vote_What ());
-	Vote_Center ("VOTACION\n\n%s propone\n%s\n\nvote yes  o  vote no\nen la consola (%d s)",
+	Vote_Center ("VOTACION\n\n%s propone\n%s\n\nvote yes  o  vote no\n(%d s)",
 		vote.caller, Vote_What (), (int)(vote.end_time - level.time + 0.5));
 
 	Vote_Check ();	// con un solo jugador se aprueba al tiro
@@ -1009,8 +1117,8 @@ static void Vote_StartMap (edict_t *ent, const char *arg, int vmode)
 		return;
 	}
 
-	// Gun Game / FFA: solo mapas preparados para ese modo
-	if (vmode != VMODE_NORMAL && !Mode_FileExists (Mode_FormatFor (vmode), vote_maps[idx]))
+	// Gun Game / FFA: solo mapas preparados para ese modo. En el que se esta jugando, cualquiera de D-Day
+	if (vmode != VMODE_NORMAL && vmode != MapVote_CurrentMode () && !Mode_FileExists (Mode_FormatFor (vmode), vote_maps[idx]))
 	{
 		Mode_MapListFor (vmode, list, sizeof(list));
 		safe_cprintf (ent, PRINT_HIGH, "\"%s\" no esta preparado para %s. Mapas de %s: %s.\n", vote_maps[idx],
@@ -1025,18 +1133,42 @@ static void Vote_StartMap (edict_t *ent, const char *arg, int vmode)
 	Vote_Start (ent, VTYPE_MAP);
 }
 
+static void Vote_StartBots (edict_t *ent, int n)
+{
+	if (n < 0 || n > Bots_Most ())
+	{
+		safe_cprintf (ent, PRINT_HIGH, "Uso: vote bots <cuantos>, de 0 a %i. Ahora son %i.\n", Bots_Most (), Bots_Wanted ());
+		return;
+	}
+	if (n == Bots_Wanted ())
+	{
+		safe_cprintf (ent, PRINT_HIGH, n ? "Ya se juega con %i bots.\n" : "Ya se juega sin bots.\n", n);
+		return;
+	}
+	vote.bots = n;
+	vote.vmode = VMODE_NORMAL;
+	vote.to_normal = false;
+	Vote_Start (ent, VTYPE_BOTS);
+}
+
 void Cmd_Vote_f (edict_t *ent)
 {
 	char		*arg = gi.argv (1);
 	const char	*why;
 	int			slot = ent - g_edicts - 1;
 
-	if (!arg[0])
+	// alone, it is the menu: the maps to choose from, or Yes and No when there is a vote going on
+	if (!arg[0] || !Q_stricmp (arg, "menu"))
 	{
+		if (vote_enable->value && !level.intermissiontime && (Panel_Toggle (ent, PANEL_VOTE) || Panel_Open (ent, PANEL_VOTE)))
+			return;
 		if (vote.active)
 			Vote_Status (ent);
 		else
+		{
+			Vote_PrintMaps (ent, "");		// a client without panels
 			Vote_Help (ent);
+		}
 		return;
 	}
 
@@ -1066,7 +1198,7 @@ void Cmd_Vote_f (edict_t *ent)
 		return;
 	}
 
-	if (Vote_ModeOfWord (arg) < 0 && Q_stricmp (arg, "restart"))
+	if (Vote_ModeOfWord (arg) < 0 && Q_stricmp (arg, "restart") && Q_stricmp (arg, "bots"))
 	{
 		Vote_Help (ent);
 		return;
@@ -1095,7 +1227,9 @@ void Cmd_Vote_f (edict_t *ent)
 		return;
 	}
 
-	if (!Q_stricmp (arg, "restart"))
+	if (!Q_stricmp (arg, "bots"))
+		Vote_StartBots (ent, gi.argv (2)[0] ? atoi (gi.argv (2)) : -1);
+	else if (!Q_stricmp (arg, "restart"))
 	{
 		Com_sprintf (vote.map, sizeof(vote.map), "%s", level.mapname);
 		vote.vmode = VMODE_NORMAL;		// sin cambio de modo (Vote_End no lo usa en restart)
@@ -1103,7 +1237,108 @@ void Cmd_Vote_f (edict_t *ent)
 		Vote_Start (ent, VTYPE_RESTART);
 	}
 	else
-		Vote_StartMap (ent, gi.argv (2), Vote_ModeOfWord (arg));
+	{
+		int		vmode = Vote_ModeOfWord (arg);
+
+		// a map is voted without leaving the mode of the server, unless "vote_modes" has the word normal
+		if (vmode == VMODE_NORMAL && !strstr (vote_modes->string, "normal"))
+			vmode = MapVote_CurrentMode ();
+		Vote_StartMap (ent, gi.argv (2), vmode);
+	}
+}
+
+/*
+==============================================================================
+For the panel (p_panel.c)
+==============================================================================
+*/
+
+qboolean Vote_IsOn (void)
+{
+	return (vote_enable->value && !level.campaign);
+}
+
+qboolean Vote_View (edict_t *ent, vote_view_t *v)
+{
+	int		total, choice = vote.choice[ent - g_edicts - 1];
+
+	if (!vote.active || level.intermissiontime)
+		return false;
+
+	v->caller = vote.caller;
+	if (vote.type == VTYPE_BOTS)
+		Com_sprintf (v->what, sizeof(v->what), vote.bots ? "play with %i bots" : "play without bots", vote.bots);
+	else
+		Com_sprintf (v->what, sizeof(v->what), "%s %.40s", (vote.type == VTYPE_RESTART) ? "restart" : "play", vote.map);
+	Vote_Count (&v->yes, &v->no, &total);
+	v->needed = Vote_Needed (total);
+	v->seconds = (int)(vote.end_time - level.time + 0.9);
+	v->mine = (choice == VOTE_YES) ? 1 : (choice == VOTE_NO) ? -1 : 0;
+	v->can = Vote_CanVote (ent);
+	return true;
+}
+
+qboolean Vote_WhyNot (edict_t *ent, char *why, int size)
+{
+	why[0] = 0;
+	if (Vote_Blocked () || vote.active)
+		Com_sprintf (why, size, "There cannot be a vote now");
+	else if (!Vote_CanVote (ent))
+		Com_sprintf (why, size, "Only who plays can ask for a vote");
+	else if (level.time < vote.next_allowed)
+		Com_sprintf (why, size, "Next vote in %i s", (int)(vote.next_allowed - level.time + 0.9));
+	return why[0] != 0;
+}
+
+// the maps of the rotation; without a list, the ones made for the mode
+int Vote_Maps (const char **out, int max)
+{
+	int		i;
+
+	if (view_nummaps < 0)
+	{
+		view_nummaps = Mode_Maps (view_maps, VIEW_MAPS);
+		if (!view_nummaps)
+		{
+			char	list[1024], *s;
+
+			Com_sprintf (list, sizeof(list), "%s", sv_maplist->string);
+			for (s = strtok (list, " \t\r\n,"); s && view_nummaps < VIEW_MAPS; s = strtok (NULL, " \t\r\n,"))
+			{
+				int		n = Vote_FindMap (s);
+
+				if (n >= 0 && Vote_CheckMap (vote_maps[n]) == MAP_OK)
+					view_maps[view_nummaps++] = n;
+			}
+		}
+	}
+	for (i = 0; i < view_nummaps && i < max; i++)
+		out[i] = vote_maps[view_maps[i]];
+	return i;
+}
+
+void Vote_Propose (edict_t *ent, const char *map)
+{
+	char	why[96];
+
+	if (!Vote_WhyNot (ent, why, sizeof(why)))
+		Vote_StartMap (ent, map, MapVote_CurrentMode ());
+}
+
+void Vote_ProposeBots (edict_t *ent, int n)
+{
+	char	why[96];
+
+	if (!Vote_WhyNot (ent, why, sizeof(why)))
+		Vote_StartBots (ent, n);
+}
+
+void Vote_Answer (edict_t *ent, qboolean yes)
+{
+	if (!vote.active || !Vote_CanVote (ent))
+		return;
+	vote.choice[ent - g_edicts - 1] = yes ? VOTE_YES : VOTE_NO;
+	Vote_Check ();
 }
 
 // cada frame desde G_RunFrame
@@ -1112,6 +1347,7 @@ void Vote_RunFrame (void)
 	int yes, no, total;
 
 	Vote_AnnounceFrame ();
+	Bots_RunFrame ();
 	if (!vote.active)
 		return;
 

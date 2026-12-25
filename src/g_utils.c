@@ -639,6 +639,51 @@ qboolean G_IsFFA(void)
 	return (ffa && ffa->value && deathmatch->value && !ctb_mode->value);
 }
 
+// Free For All with classes: every player picks one, and each class has a single weapon.
+// The weapon draw and the Gun Game decide the weapon themselves, so they win over it.
+qboolean FFA_Classes(void)
+{
+	return (G_IsFFA() && ffa_classes && ffa_classes->value && !ffa_gg_on && !(ffa_gungame && ffa_gungame->value) &&
+		!(ffa_roulette && ffa_roulette->value));
+}
+
+// The only weapon of the class. The primary "weapon" of the Medic is the morphine: he fights with his pistol.
+gitem_t *FFA_WeaponOfClass(TeamS_t *team, int mos)
+{
+	if (!team || mos <= NONE || mos >= MAX_MOS || !team->mos[mos])
+		return NULL;
+
+	return FindItemInTeam((mos == MEDIC) ? team->mos[mos]->weapon2 : team->mos[mos]->weapon1, team->teamid);
+}
+
+gitem_t *FFA_ClassWeapon(edict_t *ent)
+{
+	return FFA_WeaponOfClass(ent->client->resp.team_on, ent->client->resp.mos);
+}
+
+// There are no teams: the faction only gives the skin and the weapons. Keeps both sides about even.
+TeamS_t *FFA_PickFaction(edict_t *ent)
+{
+	edict_t	*other;
+	int		i, count[2] = {0, 0};
+
+	if (!team_list[1])
+		return team_list[0];
+
+	for (i = 1; i <= maxclients->value; i++)
+	{
+		other = &g_edicts[i];
+		if (other == ent || !other->inuse || !other->client || !other->client->resp.team_on)
+			continue;
+		count[other->client->resp.team_on == team_list[1]]++;
+	}
+
+	if (count[0] == count[1])
+		return team_list[rand() % 2];
+
+	return team_list[count[0] > count[1]];
+}
+
 // Free For All: nobody may keep a reference to a player that leaves. The slot is reused by the next
 // player or bot, which would be credited the kills of the one that left (see Killed in g_combat.c)
 void FFA_ForgetPlayer (edict_t *gone)
@@ -646,8 +691,11 @@ void FFA_ForgetPlayer (edict_t *gone)
 	edict_t	*other;
 	int		i;
 
-	if (!G_IsFFA())
+	if (!G_IsFFA() && !Mode_Classes())
 		return;
+
+	Traps_Forget (gone);
+	TDM_Forget (gone);
 
 	for (i = 1; i <= maxclients->value; i++)
 	{
@@ -662,7 +710,7 @@ void FFA_ForgetPlayer (edict_t *gone)
 // Free For All has its own fixed time and no team delay
 float G_LobbyTime(float team_delay)
 {
-	if (G_IsFFA())
+	if (G_IsFFA() || Mode_Classes())
 		return FFA_LEVEL_WAIT;
 
 	return level_wait->value + team_delay;
@@ -671,7 +719,7 @@ float G_LobbyTime(float team_delay)
 // Seconds before a dead player can come back (RI); Free For All has its own fixed time
 float G_RespawnInterval(void)
 {
-	if (G_IsFFA())
+	if (G_IsFFA() || Mode_Classes())
 		return FFA_RESPAWN_INTERVAL;
 
 	return RI->value;
@@ -884,6 +932,7 @@ qboolean WeighPlayer(edict_t *ent)
 
 
 	ent->client->speedmod = ent->client->resp.team_on->mos[ent->client->resp.mos]->speed_mod;
+	ent->client->speedmod *= Talents_Speed (ent) * Gear_Speed (ent);
 	normweight = ent->client->resp.team_on->mos[ent->client->resp.mos]->normal_weight;
 
 	for(i=0;i<MAX_ITEMS;i++)
@@ -967,7 +1016,7 @@ void centerprintall (char *mesg, ...)
 			if (!ent->client)
 				continue;
 
-			safe_centerprintf(ent,print);
+			safe_centerprintf(ent, "%s", print);
 	}
 }
 
@@ -1010,7 +1059,7 @@ void centerprintothers(edict_t *skipent, char *mesg, ...)
 			continue;
 		}
 
-		safe_centerprintf(ent, print);
+		safe_centerprintf(ent, "%s", print);
 	}
 }
 

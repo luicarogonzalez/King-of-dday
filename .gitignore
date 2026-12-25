@@ -62,3 +62,20 @@ CMakeFiles
 include/divisible/*
 src/.cache/
 Release
+
+# Password of the database (scripts/setup-db.ps1)
+secrets/
+db_password
+
+# Made by the tools
+__pycache__/
+*.pyc
+engine/publish/
+engine/Release/
+engine/**/Release/
+
+# 86 MB of screenshots: they stay in the PC of the owner
+docs/capturas/
+
+# Where the scripts deploy to: the repository is public (deploy/target.example.ps1)
+deploy/target.ps1

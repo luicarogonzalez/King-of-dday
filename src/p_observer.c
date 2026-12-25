@@ -27,6 +27,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "g_defines.h"
 #include "g_local.h"
+#include "p_panel.h"
 #include "g_maps.h"
 #include "p_menus.h"
 #include "q_shared.h"
@@ -39,6 +40,14 @@ void Killed(edict_t * targ , edict_t * inflictor , edict_t * attacker , int dama
 //this file is for all the stuff that relates to observer mode, particularly during the begingg
 //of the game when players are joining teams and setting mos.
 
+
+// text of a line of the menu of a player. They were allocated each time the menu opened and never freed
+static char *Menu_Text (edict_t *ent, int row)
+{
+	static char		text[MAX_CLIENTS][MENU_MAX][32];
+
+	return text[ent - g_edicts - 1][row];
+}
 
 //faf:  returns a count for # of players on team.  using this to fix
 //		bugs with auto-join team and to fix reporting team counts incorrectly
@@ -86,7 +95,7 @@ void SwitchToObserver(edict_t *ent)
 
 	if (!ent->client->display_info && ent->client->layout_type != SHOW_CAMPAIGN)
 	{
-		if(team_list[0] && !G_IsFFA())
+		if(team_list[0] && !G_IsFFA() && !Mode_Teams())	// with teams and classes he goes straight to the classes
 			MainMenu(ent);
 	}
 }
@@ -328,6 +337,10 @@ void EndObserverMode(edict_t* ent)
 	if (!ent->client->limbo_mode) 
 		return;
 
+	// he fired with the class menu open: there is no class to come in with yet
+	if (!ent->client->resp.mos && !ent->client->resp.newmos)
+		return;
+
 	if (ent->leave_limbo_time > level.time)
 		return;
 
@@ -427,7 +440,7 @@ qboolean OpenSpot (edict_t *ent, mos_t class)
 
 	team=ent->client->resp.team_on;
 
-	if (class_limits->value == 0) // class limits turned off
+	if (class_limits->value == 0 || Mode_Classes()) // class limits turned off
 	{
 		team->mos[class]->available = 99;
 		return true;
@@ -558,6 +571,8 @@ qboolean OpenSpot (edict_t *ent, mos_t class)
 
 void DoEndOM(edict_t *ent /*,qboolean notOfficer*/)
 {
+	int		before;
+	char	gain[48];
 
 	/*if (!ent->client->resp.mos) {
 		safe_cprintf(ent, PRINT_HIGH, "You aren't assigned to a class!\n");
@@ -574,12 +589,15 @@ void DoEndOM(edict_t *ent /*,qboolean notOfficer*/)
 
 	// if they changed class
 
+	before = ent->client->resp.mos;
 	if (ent->client->resp.newmos)
 	{
 		if (ent->client->resp.mos == NONE || ent->client->resp.mos != ent->client->resp.newmos)
 		{
 			if (OpenSpot(ent, ent->client->resp.newmos))
 			{
+				if (Mode_Classes() && ent->client->resp.mos != NONE)
+					Soldier_NewClass (ent);
 				ent->client->resp.mos =  ent->client->resp.newmos;
 				ent->client->resp.team_on->mos[ent->client->resp.mos]->available--;
 			}
@@ -615,14 +633,25 @@ void DoEndOM(edict_t *ent /*,qboolean notOfficer*/)
 	ent->clipmask = MASK_PLAYERSOLID;
     ent->svflags &= ~SVF_NOCLIENT; 
 	ent->wound_location=0;
+	if (Mode_Classes())
+	{
+		ent->health = ent->max_health = Soldier_MaxHealth (ent);	// more with each level
+		ent->client->jump_stamina = Soldier_MaxStamina (ent);
+	}
 	Give_Class_Weapon(ent);
 	Give_Class_Ammo(ent);
 
 	//if (ent->client->resp.mos == AIRBORNE)
 	//	ent->flags |= FL_BOOTS;
 
-	safe_cprintf(ent,PRINT_HIGH, "Your class is %s.\n", 
-		ent->client->resp.team_on->mos[ent->client->resp.mos]->name);
+	Class_Text (ent->client->resp.mos, gain, sizeof(gain));
+	if (Mode_Classes() && ent->client->resp.mos != before)		// what it has, the first time
+		safe_cprintf(ent,PRINT_HIGH, "Your class is %s: %i health%s%s.\n", ent->client->resp.team_on->mos[ent->client->resp.mos]->name,
+			Soldier_MaxHealth (ent), gain[0] ? ". " : "", gain);
+	else
+		safe_cprintf(ent,PRINT_HIGH, "Your class is %s.\n",
+			ent->client->resp.team_on->mos[ent->client->resp.mos]->name);
+	Soldier_Tell(ent);
 	ent->client->limbo_mode = false;
 	ent->client->resp.changeteam = false;
 	ent->client->respawn_time = level.time;
@@ -647,6 +676,9 @@ void M_MOS_Join(edict_t *ent, pmenu_t *p, int choice)
 	choice -= 6;
 
 	PMenu_Close(ent);
+
+	if (!ent->client->resp.team_on)		// an observer, or the match ended meanwhile
+		return;
 
 	ent->client->resp.newmos = choice;
 
@@ -709,11 +741,17 @@ void M_ChooseMOS(edict_t *ent)
 //	int index;
 	edict_t *cl_ent;
 
-	if (G_IsFFA())
+	if (G_IsFFA() && !FFA_Classes())
+		return;
+
+	if (!ent->client->resp.team_on)
 		return;
 
 	// kernel: do not show menu at the beginning
 	if (level.framenum <= (10 * (int)(motd_time->value)))
+		return;
+
+	if (Panel_Open(ent, PANEL_CLASS))
 		return;
 
 	memset(mosname, 0, sizeof(mosname));
@@ -723,8 +761,8 @@ void M_ChooseMOS(edict_t *ent)
 
 	PMenu_Close(ent);
 
-	client_menu( ent, 2, "*D-DAY: NORMANDY "  /*DEVVERSION*/,	PMENU_ALIGN_CENTER, NULL, NULL );
-	client_menu( ent, 3, "*by Vipersoft",					PMENU_ALIGN_CENTER, NULL, NULL );
+	client_menu( ent, 2, "*" MOD_TITLE,	PMENU_ALIGN_CENTER, NULL, NULL );
+	client_menu( ent, 3, "based on D-Day: Normandy",					PMENU_ALIGN_CENTER, NULL, NULL );
 	client_menu( ent, 4,  NULL,								PMENU_ALIGN_CENTER, NULL, NULL );
 	client_menu( ent, 5, "Choose a Class",					PMENU_ALIGN_CENTER, NULL, NULL );
 	client_menu( ent, 9, NULL,								PMENU_ALIGN_CENTER, NULL, NULL );
@@ -851,7 +889,7 @@ void M_ChooseMOS(edict_t *ent)
 			maxSlots = 0;
 
 		// Setup text variable
-		theText = gi.TagMalloc(sizeof("123456789012 [00/00]"), TAG_GAME);
+		theText = Menu_Text(ent, i+6);
 		if (maxSlots == 0)
 		{
 			strcpy (theText, "                    ");
@@ -868,6 +906,19 @@ void M_ChooseMOS(edict_t *ent)
 		}
 
 		ent->client->menu_cur[i+6].text  = (class_limits->value)?(char *)theText:ent->client->resp.team_on->mos[i]->name;
+
+		// Free For All with classes: no limits, show the weapon of the class instead
+		if (Mode_Classes())
+		{
+			SMos_t	*m = ent->client->resp.team_on->mos[i];
+			char	*weapon = (m->mos == MEDIC) ? "Browning" : m->weapon1;
+
+			// the sheet has room for 13 letters: of a longer name, the first word (M1919 Browning, Enfield Sniper)
+			theText = Menu_Text(ent, i+6);
+			snprintf(theText, 32, "%-12.12s %.*s", m->name,
+				(strlen(weapon) > 13) ? (int)strcspn(weapon, " ") : 13, weapon);
+			ent->client->menu_cur[i+6].text = theText;
+		}
 		
 		
 		
@@ -890,18 +941,21 @@ void M_ChooseMOS(edict_t *ent)
 
 // Free For All: no team/class menus. Every player is silently assigned the faction of the weapon of the match
 // (team_list[ffa_team], used only as skin/loadout provider, never as a team) and its class (ffa_mos).
+// The modes with classes and teams use it too: there the team is the one that needs him.
 void FFA_JoinPlayer(edict_t *ent)
 {
 	if (!ent->client || ent->ai || ent->flyingnun || ent->client->resp.team_on)
 		return;
 
-	if (!team_list[0])
+	if (!team_list[0] || (Mode_Teams() && !team_list[1]))
 	{
 		// the map defines no team: tell the player instead of leaving them waiting silently
 		if (level.framenum % 100 == 0)
-			safe_centerprintf (ent, "Free For All cannot start:\nthis map defines no team (info_team_start)\n");
+			safe_centerprintf (ent, "%s cannot start:\nthis map defines no team (info_team_start)\n", Mode_Label ());
 		return;
 	}
+
+	Soldier_Load (ent);
 
 	// Gun Game: somebody who joins later starts on the lowest step of those playing, not behind all of them
 	if (ffa_gg_on)
@@ -923,8 +977,19 @@ void FFA_JoinPlayer(edict_t *ent)
 			ent->client->resp.ffa_level = low;
 	}
 
-	ent->client->resp.team_on = team_list[ffa_team];
-	ent->client->resp.mos = ffa_mos;
+	if (Mode_Classes())
+	{
+		// the player picks the class in the menu before entering
+		ent->client->resp.team_on = Mode_Teams() ? TDM_PickTeam(ent) : FFA_PickFaction(ent);
+		ent->client->resp.mos = NONE;
+		if (Mode_Teams())
+			TDM_Joined(ent);
+	}
+	else
+	{
+		ent->client->resp.team_on = team_list[ffa_team];
+		ent->client->resp.mos = ffa_mos;
+	}
 	ent->client->resp.newmos = NONE;
 	ent->client->pers.afk_check_time = level.framenum;
 }
@@ -945,6 +1010,13 @@ void M_Team_Join(edict_t *ent, pmenu_t *p, int choice)
 		PMenu_Close(ent);
 
 	choice -= 11;//7;
+
+	// the game chose his team when he came in, and it only changes when it does not leave them uneven
+	if (Mode_Teams())
+	{
+		TDM_AskTeam(ent, choice);
+		return;
+	}
 
 
 
@@ -1088,6 +1160,9 @@ void ChooseTeam(edict_t *ent) {
 	if (level.framenum <= (10 * (int)(motd_time->value)))
 		return;
 
+	if (Panel_Open(ent, PANEL_TEAM))
+		return;
+
 	memset(teamname, 0, sizeof(teamname));
 
 	PMenu_Close(ent);
@@ -1110,15 +1185,15 @@ void ChooseTeam(edict_t *ent) {
 //faf		return;
 
 	// Eliminates ghost-bug
-	if ((ent->client->limbo_mode || ent->deadflag) && ent->client->resp.team_on)
+	if ((ent->client->limbo_mode || ent->deadflag) && ent->client->resp.team_on && !Mode_Teams())
 	{
 		safe_centerprintf(ent, "You must wait for your next assignment\nto change teams!");
 		return;
 	}
 
 
-	client_menu(ent, 4, "*D-DAY: NORMANDY "  /*DEVVERSION*/,PMENU_ALIGN_CENTER, NULL, NULL );
-	client_menu(ent, 5, "*by Vipersoft",			PMENU_ALIGN_CENTER, NULL, NULL );
+	client_menu(ent, 4, "*" MOD_TITLE,PMENU_ALIGN_CENTER, NULL, NULL );
+	client_menu(ent, 5, "based on D-Day: Normandy",			PMENU_ALIGN_CENTER, NULL, NULL );
 //	client_menu(ent, 2, NULL,						PMENU_ALIGN_CENTER, NULL, NULL );
 	client_menu(ent, 7, "*Choose a Team",				PMENU_ALIGN_CENTER, NULL, NULL );
 //	client_menu(ent, 4, NULL,						PMENU_ALIGN_CENTER, NULL, NULL );
@@ -1163,7 +1238,7 @@ void ChooseTeam(edict_t *ent) {
 
 			max_clients = maxclients->value;
 			// Make the text look good
-			theText = gi.TagMalloc(sizeof("1234567890123456 [00/00]"), TAG_GAME);
+			theText = Menu_Text(ent, i+11);
 
 			// kernel: truncate team name to 16 chars max
 			strncpy(teamname, team_list[i]->teamname, 16);
@@ -1221,14 +1296,17 @@ void M_Name_Choose (edict_t *ent, pmenu_t *p, int choice)
 
 void MainMenu(edict_t *ent)
 {
+	if (level.framenum > (10 * (int)(motd_time->value)) && Panel_Open(ent, PANEL_LAST))
+		return;
+
 	PMenu_Close(ent);
 
 	// kernel: do not show main menu at the beginning
 	if (level.framenum <= (10 * (int)(motd_time->value)))
 		return;
 
-	client_menu(ent, 4, "*D-DAY: NORMANDY " /*DEVVERSION*/, PMENU_ALIGN_CENTER, NULL, NULL );
-	client_menu(ent, 5, "*by Vipersoft",	PMENU_ALIGN_CENTER, NULL, NULL );
+	client_menu(ent, 4, "*" MOD_TITLE, PMENU_ALIGN_CENTER, NULL, NULL );
+	client_menu(ent, 5, "based on D-Day: Normandy",	PMENU_ALIGN_CENTER, NULL, NULL );
 //	client_menu(ent, 2,  NULL,				PMENU_ALIGN_CENTER, NULL, NULL ),
 	client_menu(ent, 7,  "Main Menu",		PMENU_ALIGN_CENTER, NULL, NULL );
 //	client_menu(ent, 4,  NULL,				PMENU_ALIGN_CENTER, NULL, NULL );
@@ -1485,40 +1563,41 @@ void M_View_Credits_ITA (edict_t *ent, pmenu_t *p, int choice)
 	PMenu_Open(ent, ent->client->menu_cur, -1, sizeof(ent->client->menu_cur) / sizeof(pmenu_t));
 }
 
-extern qboolean vote_by_modes;
 static int vote_line_option[MENU_MAX];		// linea del menu -> opcion (votacion por secciones)
+
+// the vote of a player for the next map, from any of the menus
+void MapVote_Cast (edict_t *ent, int option)
+{
+	static const char *suffix[] = { "", " (Gun Game)", " (FFA)" };
+
+	if (option < 0 || option >= votemaps_count || ent->client->voted || !level.intermissiontime || level.map_vote_time <= 0)
+		return;
+
+	if (vote_by_modes)
+		safe_bprintf (PRINT_HIGH, "1 voto para %s%s.\n", votemaps[option], suffix[votemodes[option]]);
+	else
+		//safe_bprintf (PRINT_HIGH, "%s voted for %s.\n", ent->client->pers.netname, votemaps[choice]); 
+		safe_bprintf (PRINT_HIGH, "1 vote for %s.\n", votemaps[option]);
+
+	mapvotes[option]++;
+	ent->client->voted = true;
+	level.last_vote_time = level.time;
+}
 
 void VoteMap (edict_t *ent, pmenu_t *p, int choice) 
 {
 	PMenu_Close(ent);
 
 	if (vote_by_modes)
-	{
-		static const char *suffix[] = { "", " (Gun Game)", " (FFA)" };
-
-		if (choice < 0 || choice >= MENU_MAX || vote_line_option[choice] < 0)
-			return;
-		choice = vote_line_option[choice];
-		safe_bprintf (PRINT_HIGH, "1 voto para %s%s.\n", votemaps[choice], suffix[votemodes[choice]]);
-	}
+		MapVote_Cast (ent, (choice < 0 || choice >= MENU_MAX) ? -1 : vote_line_option[choice]);
 	else
-	{
-	choice = (choice - 7)/2;
-	if (choice < 0 || choice >= votemaps_count)
+		MapVote_Cast (ent, (choice - 7)/2);
+
+	if (!ent->client->voted)
 		return;
-
-	//safe_bprintf (PRINT_HIGH, "%s voted for %s.\n", ent->client->pers.netname, votemaps[choice]); 
-	safe_bprintf (PRINT_HIGH, "1 vote for %s.\n", votemaps[choice]); 
-	}
-
-    mapvotes[choice]++;
-
-	ent->client->voted = true;
 	gi.WriteByte (svc_layout);
 	gi.WriteString ("");
 	gi.unicast (ent, true);
-
-	level.last_vote_time = level.time;
 }
 
 // el mapa tiene bots (navigation/<mapa>.cmp)
@@ -1594,6 +1673,9 @@ void MapVote(edict_t *ent)
 	char mapname[18];
 	char *add;
 
+	if (Panel_Open(ent, PANEL_VOTE))
+		return;
+
 	memset(mapname, 0, sizeof(mapname));
 
 	PMenu_Close(ent);
@@ -1636,7 +1718,7 @@ void MapVote(edict_t *ent)
 		else
 			add = "";
 
-		theText = gi.TagMalloc(sizeof("1234567890123456789012345"), TAG_GAME);
+		theText = Menu_Text(ent, 7+(i*2));
 
 		// kernel: truncate map name to 17 chars max
 		strncpy(mapname, votemaps[i], 17);

@@ -26,6 +26,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 
 #include "g_local.h"
+#include "p_panel.h"
 #include "g_cmds.h"
 #include "g_maps.h"
 #include "q_shared.h"
@@ -48,6 +49,7 @@ cvar_t	*coop;
 cvar_t	*ctb_mode; // kernel: selects mode for CTB (0 disabled, 1 one briefcase, 2 many briefcases)
 cvar_t	*ffa; // Free For All mode (0 disabled, 1 enabled): teamless, every player is an enemy
 cvar_t	*ffa_roulette;
+cvar_t	*ffa_classes;
 cvar_t	*ffa_gungame;
 cvar_t	*ffa_gg_steps;
 cvar_t	*ffa_gg_deaths;
@@ -296,6 +298,7 @@ void ShutdownGame (void)
 			continue;
 		PMenu_Close(ent);
 	}
+	Soldier_Shutdown ();
 	gi.dprintf ("==== ShutdownGame ====\n");
 
 	CleanUpCmds();
@@ -1198,6 +1201,13 @@ void CheckDMRules (void)
 	if (level.intermissiontime)
 		return;
 
+	// it has its own rules (p_tdm.c)
+	if (G_IsTDM ())
+	{
+		TDM_RunFrame ();
+		return;
+	}
+
 	// kernel: commented out to allow cooperative mode for CTB
 	//if (!deathmatch->value)
 	//	return;
@@ -1708,6 +1718,8 @@ void G_RunFrame (void)
 
 	level.framenum++;
 	level.time = level.framenum*FRAMETIME;
+	Soldier_RunFrame ();
+	Cover_RunFrame ();
 
 	// choose a client for monsters to target this frame
 	//AI_SetSightClient ();
@@ -1724,7 +1736,7 @@ void G_RunFrame (void)
 	Vote_RunFrame ();
 	Tornado_RunFrame ();
 
-	if ((level.framenum%40 == 1 && qbots && bots->value == 0) ||
+	if ((level.framenum%10 == 1 && qbots && bots->value == 0) ||
 		(bots->value == 1 && 
 		//num_clients >= playermaxforbots->value
 		HumanPlayerCount() >= playermaxforbots->value
@@ -1748,9 +1760,7 @@ void G_RunFrame (void)
 	}
 
 	// Free For All: bots are not balanced per team, their total is alliedlevel + axislevel
-	else if (G_IsFFA() && level.framenum > 40 && bots->value &&
-		((level.framenum < 300 && level.framenum%10 == 1) ||
-		(level.framenum%40 == 1)))
+	else if (G_IsFFA() && level.framenum > 40 && bots->value && Bots_Turn ())
 	{
 		int		botcount = 0;
 		int		botlevel = (int)(alliedlevel->value + axislevel->value);
@@ -1772,6 +1782,9 @@ void G_RunFrame (void)
 			 ( level.framenum > 1800 || (HumanPlayerCount() <= playermaxforbots->value - 1 || playermaxforbots->value == 0) ))
 			BOT_SpawnBot ( 0, "", "", NULL);
 	}
+
+	else if (Mode_Teams ())
+		TDM_Bots ();
 
 	//maintain certain player/bot levels per team according to cvars
 	else if (level.framenum > 40 && bots->value && 
@@ -1924,6 +1937,7 @@ void G_RunFrame (void)
 	ClientEndServerFrames ();
 
 	Killfeed_Frame ();
+	Panel_RunFrame ();
 
 	//JABot[start]
 	AITools_Frame();	//give think time to AI debug tools

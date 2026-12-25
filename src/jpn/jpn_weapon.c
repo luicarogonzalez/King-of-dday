@@ -46,8 +46,8 @@ void Weapon_Generic (edict_t *ent,
 
 void Weapon_Nambu (edict_t *ent)
 {
-	static int	pause_frames[]	= {54};//{13, 32,42};
-	static int	fire_frames[1];	//= {4,59,0};
+	static int	pause_frames[]	= {54, 0};//{13, 32,42};
+	static int	fire_frames[2];	//= {4,59,0};
 
 	fire_frames[0]=(ent->client->aim)?81:4;
 
@@ -95,8 +95,8 @@ if ((ent->client->weaponstate == WEAPON_FIRING || ent->client->weaponstate == WE
 
 void Weapon_Arisaka (edict_t *ent)
 {
-	static int	pause_frames[]	= {39};//{4,25, 50, 0};
-	static int	fire_frames[1];// = {4};
+	static int	pause_frames[]	= {39, 0};//{4,25, 50, 0};
+	static int	fire_frames[2];// = {4};
 
 	fire_frames[0]=(ent->client->aim)?61:4;
 	
@@ -173,8 +173,8 @@ void Weapon_Arisaka (edict_t *ent)
 void Weapon_Type_100 (edict_t *ent)
 {
 
-	static int	pause_frames[]	= {50};
-	static int	fire_frames[2];//try to put stutter back in
+	static int	pause_frames[]	= {50, 0};
+	static int	fire_frames[3];//try to put stutter back in
 
 	fire_frames[0]=(ent->client->aim)?79:4;
 	fire_frames[1]=(ent->client->aim)?80:5;
@@ -200,8 +200,8 @@ void Weapon_Type_100 (edict_t *ent)
 
 void Weapon_Type_99 (edict_t *ent)
 {
-	static int	pause_frames[]	= {54};//{38};//{23, 45, 0};
-	static int	fire_frames[2];
+	static int	pause_frames[]	= {54, 0};//{38};//{23, 45, 0};
+	static int	fire_frames[3];
 
 	fire_frames[0]=(ent->client->aim)?63:4;
 	fire_frames[1]=(ent->client->aim)?64:5;
@@ -243,8 +243,8 @@ void Weapon_Type_99 (edict_t *ent)
 
 void Weapon_Arisakas (edict_t *ent)
 {
-	static int	pause_frames[]	= {26};
-	static int	fire_frames[4];
+	static int	pause_frames[]	= {26, 0};
+	static int	fire_frames[5];
 
 	fire_frames[0]=(ent->client->aim)?52:4;//fire here
 	fire_frames[1]=(ent->client->aim)?59:0;//faf 60:0;//sniper bolt
@@ -307,7 +307,7 @@ void Weapon_Arisakas (edict_t *ent)
 void Weapon_Katana (edict_t *ent)
 {
 	static int      pause_frames[]  = {0};//{19, 32, 0};
-    int				fire_frames[] = {9,10};
+    int				fire_frames[] = {9,10, 0};
 
 	if (ent->client->aim)
 		ent->client->aim = false;
@@ -391,7 +391,7 @@ void Weapon_Katana (edict_t *ent)
 void Weapon_Molotov (edict_t *ent)
 {
 	static int      pause_frames[]  = {0};//{19, 32, 0};
-    int				fire_frames[] = {7, 9};
+    int				fire_frames[] = {7, 9, 0};
 
 	ent->client->p_rnd= NULL;//&ent->client->mags[jpn_index].antitank_rnd;
 
@@ -433,7 +433,7 @@ void Weapon_Molotov (edict_t *ent)
 void JPN_Weapon_MG42 (edict_t *ent)
 {
 	static int	pause_frames[]	= {0};//{38, 61, 0};
-	static int	fire_frames[2];
+	static int	fire_frames[3];
 
 //	fire_frames[0]=(ent->client->aim)?99:20;
 	fire_frames[0]=(ent->client->aim)?86:21;

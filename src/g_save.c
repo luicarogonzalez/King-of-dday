@@ -437,6 +437,10 @@ void InitGame (void)
 	ctb_mode = gi.cvar("ctb_mode", "0", CVAR_LATCH);
 	ffa = gi.cvar("ffa", "0", CVAR_SERVERINFO|CVAR_LATCH);
 	ffa_roulette = gi.cvar("ffa_roulette", "0", CVAR_LATCH);
+	MoneyBag_Init ();
+	Soldier_Init ();
+	ffa_classes = gi.cvar("ffa_classes", "1", CVAR_LATCH);	// 1 = each player picks a class, one weapon per class
+	TDM_Init ();
 	ffa_gungame = gi.cvar("ffa_gungame", "0", CVAR_LATCH);
 	ffa_gg_steps = gi.cvar("ffa_gg_steps", "29", 0);
 	ffa_gg_deaths = gi.cvar("ffa_gg_deaths", "0", 0);

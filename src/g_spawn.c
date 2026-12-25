@@ -463,11 +463,12 @@ void ED_CallSpawn (edict_t *ent)
 		return;
 	}
 
-	if (G_IsFFA())
+	// (with teams the spawn areas stay)
+	if (Mode_NoObjectives())
 	{
 		for (i = 0; ffa_skipped_classnames[i]; i++)
 		{
-			if (!strcmp(ffa_skipped_classnames[i], ent->classname))
+			if (!strcmp(ffa_skipped_classnames[i], ent->classname) && !(Mode_Teams() && !strcmp(ent->classname, "spawn_protect")))
 			{
 				G_FreeEdict (ent);
 				return;
@@ -936,6 +937,22 @@ char *LoadEntFile(char *mapname, char *entities)
 		}
 	}
 
+	// Team Deathmatch: the same with ents/<map>_tdm.ent
+	if (G_IsTDM())
+	{
+		sprintf(entfilename, "ents/%s_tdm.ent", mapname);
+		for (i = 0; entfilename[i]; i++)
+			entfilename[i] = tolower(entfilename[i]);
+
+		newentities = ReadEntFile(entfilename);
+
+		if (newentities)
+		{
+			gi.dprintf("%s_tdm.ent Loaded (Team Deathmatch)\n", mapname);
+			return(newentities);
+		}
+	}
+
 	sprintf(entfilename, "ents/%s.ent", mapname);
 	// convert string to all lowercase (for Linux)
 	for (i = 0; entfilename[i]; i++)
@@ -1155,7 +1172,7 @@ void SpawnEntities2 (char *mapname, char *entities, char *spawnpoint)
 
 	// Free For All: the teams live in TAG_LEVEL memory that was just freed, do not keep the old pointers
 	// (a map without teams would otherwise leave dangling ones)
-	if (G_IsFFA())
+	if (G_IsFFA() || Mode_Teams())
 		memset (team_list, 0, sizeof(team_list));
 
 	memset (&level, 0, sizeof(level));
@@ -1263,9 +1280,12 @@ void SpawnEntities2 (char *mapname, char *entities, char *spawnpoint)
 	if (G_IsFFA() && !team_list[0])
 		gi.dprintf("WARNING: Free For All needs team_list[0] (info_team_start) as loadout provider; map %s defines no team, players cannot enter the game\n", mapname);
 
+	TDM_LevelCheck ();
+
 	LoadCampFile();
 
 	AI_NewMap();//JABot
+	Cover_Spawn ();
 
 }
 
@@ -1855,7 +1875,7 @@ void FFA_RouletteInit (void)
 	edict_t		*ent;
 	int			i, j, t, m, n = 0;
 
-	if (!G_IsFFA())
+	if (!G_IsFFA() && !Mode_Classes())
 		return;
 
 	// nothing of the previous level stays
@@ -1874,12 +1894,19 @@ void FFA_RouletteInit (void)
 	if (!team_list[0])
 		return;
 
-	if (FFA_GunGameInit ())
+	if (Mode_Classes())
+	{
+		Classes_Level();
+		Spree_Level();
+	}
+
+	if (G_IsFFA() && FFA_GunGameInit ())
 		return;
 
 	// Free For All clasico (ffa_roulette 0, por defecto): todos Sniper de la faccion del primer equipo, sin sorteo
 	// ni ruleta, y en el mapa solo quedan los rifles de francotirador y el cuchillo (como antes del sorteo)
-	if (!ffa_roulette || !ffa_roulette->value)
+	// (los modos con clases y equipos limpian el mapa igual que el FFA con clases)
+	if (!G_IsFFA() || !ffa_roulette || !ffa_roulette->value)
 	{
 		for (i = game.maxclients + 1; i < globals.num_edicts; i++)
 		{
@@ -1889,7 +1916,9 @@ void FFA_RouletteInit (void)
 			if (!ent->inuse || !ent->item || !ent->classname || strcmp (ent->classname, ent->item->classname))
 				continue;
 
-			if ((ent->item->flags & IT_WEAPON) && ent->item->position != LOC_SNIPER && ent->item->position != LOC_KNIFE)
+			// with classes the weapon comes with the class: only the knives stay
+			if ((ent->item->flags & IT_WEAPON) && ent->item->position != LOC_KNIFE &&
+				(ent->item->position != LOC_SNIPER || Mode_Classes ()))
 				G_FreeEdict (ent);
 		}
 		return;
@@ -2003,6 +2032,9 @@ void FFA_RouletteInit (void)
 }
 
 char *dday_statusbar =
+// what goes from "dhud" to "dend" our client draws by itself (client/cl_hud.c, Hud_Stats). The others skip the two words
+"dhud "
+
 "yb	-24 "
 
 // health
@@ -2027,50 +2059,9 @@ char *dday_statusbar =
 "if 6 "
 "	xv	150 " // 200
 "	rnum "		// mag count -show only if selected item icon
-"endif "
-
 // selected item
-"if 6 "
 "	xv	250 " // 296
 "	pic 6 "
-"endif "
-
-"yb	-50 "
-
-// picked up item
-"if 7 "
-"	xv	0 "
-"	pic 7 "
-//"	xv	26 "
-"	yb	-68 "
-"	stat_string 8 "
-"	yb	-50 "
-"endif "
-
-// timer
-"if 10 "
-"	xv	246 "
-"	num	2	10 "
-"	xv	296 "
-"	pic	9 "
-"endif "
-
-/*
-//new timer
-"if 10 "
-"   xv  140"
-"   yv  46"
-"	pic	9 "
-"   xv  134"
-"   yv  74 "
-"	num	2 10 "
-"endif "
-*/
-
-//  help / weapon icon 
-"if 11 "
-"	xv	148 "
-"	pic	11 "
 "endif "
 
 // stamina
@@ -2112,12 +2103,42 @@ char *dday_statusbar =
 "pic 29 "
 "endif "
 
+"yb	-50 "
 
-// objectives	
-"if 16 "
-"   xl 0 " 
-"   yt 0 "
-"   pic 16 "
+// picked up item
+"if 7 "
+"	xv	0 "
+"	pic 7 "
+//"	xv	26 "
+"	yb	-68 "
+"	stat_string 8 "
+"	yb	-50 "
+"endif "
+
+// timer
+"if 10 "
+"	xv	246 "
+"	num	2	10 "
+"	xv	296 "
+"	pic	9 "
+"endif "
+
+/*
+//new timer
+"if 10 "
+"   xv  140"
+"   yv  46"
+"	pic	9 "
+"   xv  134"
+"   yv  74 "
+"	num	2 10 "
+"endif "
+*/
+
+//  help / weapon icon 
+"if 11 "
+"	xv	148 "
+"	pic	11 "
 "endif "
 
 // ident
@@ -2134,6 +2155,15 @@ char *dday_statusbar =
 "      yb -200 "
 "      pic 20  "
 "   endif "
+"endif "
+
+"dend "
+
+// objectives	
+"if 16 "
+"   xl 0 " 
+"   yt 0 "
+"   pic 16 "
 "endif "
 
 // sniper scope
@@ -2301,7 +2331,6 @@ void SP_worldspawn (edict_t *ent)
 		// Free For All: the team KILLS/POINTS block is replaced by the top scorer and your own frags
 		static char ffa_statusbar[4096];
 		char *stats_start = strstr (dday_statusbar, "yt 17 ");
-		char *stats_end = strstr (dday_statusbar, "if 30 ");
 
 		FFA_HudReset ();
 		FFA_SpawnReset ();
@@ -2313,21 +2342,32 @@ void SP_worldspawn (edict_t *ent)
 		// no winner carried over from a previous match (the DLL is not always reloaded between maps)
 		Last_Team_Winner = 99;
 
-		if (stats_start && stats_end && stats_start < stats_end &&
-			strlen (dday_statusbar) + 512 < sizeof (ffa_statusbar))
+		if (stats_start && strlen (dday_statusbar) + 512 < sizeof (ffa_statusbar))
 		{
 			strncpy (ffa_statusbar, dday_statusbar, stats_start - dday_statusbar);
 			ffa_statusbar[stats_start - dday_statusbar] = 0;
+			// with classes our client draws all this too, until "dend"
+			if (FFA_Classes ())
+				strcat (ffa_statusbar, "dscore 0 ");
+			// one column at the right edge: every text and every number ends 8 pixels before it (a digit has 16 pixels and
+			// a letter 8; "num" leaves 2 before the first digit)
 			strcat (ffa_statusbar,
 				// Gun Game: the leader and the step of the player instead of the top scorer and his frags
-				(ffa_gungame && ffa_gungame->value) ? "yt 17 xr -149 string2 \"LEADER\" " : "yt 17 xr -165 string2 \"TOP SCORER\" ");
+				(ffa_gungame && ffa_gungame->value) ? "yt 8 xr -56 string2 \"LEADER\" " : "yt 8 xr -88 string2 \"TOP SCORER\" ");
 			strcat (ffa_statusbar,
-				"yt 30 xr -196 stat_string 22 "
-				"yt 41 xr -150 num 3 24 ");
+				"yt 18 xr -104 stat_string 22 "
+				"yt 28 xr -58 num 3 24 ");
 			strcat (ffa_statusbar,
-				(ffa_gungame && ffa_gungame->value) ? "yt 70 xr -132 string2 \"LEVEL\" " : "yt 70 xr -124 string2 \"YOU\" ");
+				(ffa_gungame && ffa_gungame->value) ? "yt 58 xr -48 string2 \"LEVEL\" " : "yt 58 xr -32 string2 \"YOU\" ");
 			strcat (ffa_statusbar,
-				"yt 82 xr -150 num 3 23 "
+				"yt 68 xr -58 num 3 23 ");
+			// with classes there is no weapon draw: stat 2 is the number of credits (p_moneybag.c)
+			strcat (ffa_statusbar, FFA_Classes () ?
+				"if 1 "
+				"	yt 98 xr -64 string2 \"CREDITS\" "
+				"	yt 108 xr -90 num 5 2 "
+				"	yt 138 xr -48 string2 \"LEVEL\" "
+				"	yt 148 xr -42 num 2 12 " :
 				// weapon roulette: stat 2 is the image index of the banner of the weapon (320 x 112, the frame of
 				// the winner banner with the icon inside). It is drawn before the announcement texts, so these
 				// stay over it: the name of the weapon is the bottom text of the announcement (stat 27, y 78),
@@ -2336,7 +2376,7 @@ void SP_worldspawn (edict_t *ent)
 				"	xv 0 yv 6 pic 2 ");
 			// Gun Game: stat 2 is the banner of the mode (pics/ffa_gungame.png, 320 x 112, with its own text)
 			strcat (ffa_statusbar,
-				(ffa_gungame && ffa_gungame->value) ? "" : "	xv 84 yv 40 string2 \"WEAPON OF THE MATCH\" ");
+				((ffa_gungame && ffa_gungame->value) || FFA_Classes ()) ? "" : "	xv 84 yv 40 string2 \"WEAPON OF THE MATCH\" ");
 			strcat (ffa_statusbar,
 				"endif "
 				// announcements (stat 25 is the big number, 26 and 27 the texts above and below it)
@@ -2350,7 +2390,14 @@ void SP_worldspawn (edict_t *ent)
 				"if 27 "
 				"	xv 64 yv 78 stat_string 27 "
 				"endif ");
-			strcat (ffa_statusbar, stats_end);
+			// the last minute of the match (the team statusbar has it where this column is)
+			strcat (ffa_statusbar,
+				"if 30 "
+				"	yt 200 xr -40 string2 \"TIME\" "
+				"	yt 210 xr -58 num 3 30 "
+				"endif ");
+			if (FFA_Classes ())
+				strcat (ffa_statusbar, "dend ");
 			Killfeed_SetBase (ffa_statusbar);
 			ffa_statusbar_active = true;
 		}
@@ -2360,6 +2407,12 @@ void SP_worldspawn (edict_t *ent)
 			gi.dprintf ("WARNING: the Free For All statusbar could not be built (markers not found in dday_statusbar), using the team one\n");
 			Killfeed_SetBase (dday_statusbar);
 		}
+	}
+	else if (Mode_Teams())
+	{
+		TDM_LevelStart ();
+		FFA_SpawnReset ();
+		Killfeed_SetBase (TDM_Statusbar (dday_statusbar));
 	}
 	else
 		Killfeed_SetBase (dday_statusbar);
@@ -2382,9 +2435,11 @@ void SP_worldspawn (edict_t *ent)
 
 	// pbowens: scoreboard
 	gi.imageindex ("scorehead");
-	if (G_IsFFA())
+	if (G_IsFFA() || Mode_Teams())
 	{
 		// Free For All scoreboard panel and winner banner, so the clients load/download them
+		// (r1q2 gives a .png with its path the size of the .pcx before it, here scorehead: one without .pcx clears that)
+		gi.imageindex ("kf_bg_n_48");
 		gi.imageindex (FFA_PIC_SCORE);
 		gi.imageindex (FFA_PIC_WINNER);
 	}
@@ -2630,6 +2685,8 @@ void SP_worldspawn (edict_t *ent)
 	PrecacheItem ( FindItem("Morphine")		);
 	PrecacheItem ( FindItem("Healthpack")	);
 	PrecacheItem ( FindItem("Helmet")		);
+	MoneyBag_Precache ();
+	Soldier_Precache ();
 	PrecacheItem ( FindItem("Fists")		);
 	PrecacheItem ( FindItem("Binoculars")	);
 	PrecacheItem ( FindItem("Knife")		);

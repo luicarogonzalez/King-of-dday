@@ -287,14 +287,14 @@ void Weapon_Generic (edict_t *ent,
 					if (!(ent->ai && ent->client->pers.inventory[ammo_index] ==1))
 						ent->client->pers.inventory[ammo_index]--;
 
-					if ( ((*ent->client->p_fract) += (*ent->client->p_rnd)) >= ammo_item->quantity)
+					if ( ((*ent->client->p_fract) += (*ent->client->p_rnd)) >= Gun_Rounds (ent, ent->client->pers.weapon, ammo_item))
 					{
-						*ent->client->p_fract -= ammo_item->quantity;
+						*ent->client->p_fract -= Gun_Rounds (ent, ent->client->pers.weapon, ammo_item);
 						ent->client->pers.inventory[ammo_index]++;
 					}
 
 					if (ent->client->pers.inventory[ammo_index]) 
-						*ent->client->p_rnd = ammo_item->quantity;
+						*ent->client->p_rnd = Gun_Rounds (ent, ent->client->pers.weapon, ammo_item);
 					else 
 						*ent->client->p_rnd= *ent->client->p_fract;				
 				}
@@ -307,7 +307,7 @@ void Weapon_Generic (edict_t *ent,
 				{
 					if (!(ent->ai && ent->client->pers.inventory[ammo_index] == 1))
 						ent->client->pers.inventory[ammo_index]--;
-					*ent->client->p_rnd = ammo_item->quantity;
+					*ent->client->p_rnd = Gun_Rounds (ent, ent->client->pers.weapon, ammo_item);
 				}
 			}*/
 			
@@ -317,7 +317,7 @@ void Weapon_Generic (edict_t *ent,
 				{
 					if (!(ent->ai && ent->client->pers.inventory[ammo_index] ==1))
 						ent->client->pers.inventory[ammo_index]--;
-					*ent->client->p_rnd = ammo_item->quantity;		
+					*ent->client->p_rnd = Gun_Rounds (ent, ent->client->pers.weapon, ammo_item);		
 				}
 			}
 
@@ -414,7 +414,7 @@ void Weapon_Generic (edict_t *ent,
 		// Nerfeo recarga automatica doble pipa
 		//if (ent->client->pers.weapon->position == LOC_SNIPER)
 		//{
-		//	if (ent->client->p_rnd && *ent->client->p_rnd == ammo_item->quantity) //if fully loaded, assume it's bolted
+		//	if (ent->client->p_rnd && *ent->client->p_rnd == Gun_Rounds (ent, ent->client->pers.weapon, ammo_item)) //if fully loaded, assume it's bolted
 		//		ent->client->sniper_loaded[ent->client->resp.team_on->index] = true;
 	//	}
 

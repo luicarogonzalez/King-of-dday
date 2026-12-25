@@ -39,6 +39,14 @@ void Assign_Bot_Class (edict_t *self)
 	edict_t *cl_ent;
 
 	// Free For All: every player, bots included, uses the class of the weapon of the match
+	if (Mode_Classes())
+	{
+		// any class but the Medic, whose pistol the bots do not play well
+		do
+			self->client->resp.mos = INFANTRY + rand() % (MAX_MOS - 1);
+		while (self->client->resp.mos == MEDIC);
+		return;
+	}
 	if (G_IsFFA())
 	{
 		self->client->resp.mos = ffa_mos;
@@ -736,7 +744,7 @@ void BOT_SpawnBot (int team, char *name, char *skin, char *userinfo)
 		return;
 
 	// Free For All: bots need team_list[0] as their faction (the map warning is logged at level start)
-	if (G_IsFFA() && !team_list[0])
+	if ((G_IsFFA() && !team_list[0]) || (Mode_Teams() && !(team_list[0] && team_list[1])))
 		return;
 
 
@@ -786,6 +794,7 @@ void BOT_SpawnBot (int team, char *name, char *skin, char *userinfo)
 
 	PutClientInServer(bot);
 	BOT_StartAsSpectator (bot);
+	bot->client->pers.credits = 0;
 
 	//skill
 	bot->ai->pers.skillLevel = (int)(random()*MAX_BOT_SKILL);
@@ -800,7 +809,7 @@ void BOT_SpawnBot (int team, char *name, char *skin, char *userinfo)
 
 
 	// Free For All: bots use the same faction as everybody else
-	bot->client->resp.team_on = team_list[G_IsFFA() ? ffa_team : team];
+	bot->client->resp.team_on = FFA_Classes() ? FFA_PickFaction(bot) : team_list[G_IsFFA() ? ffa_team : team];
 
 	bot->think = BOT_JoinGame;
 
@@ -827,6 +836,8 @@ void BOT_SpawnBot (int team, char *name, char *skin, char *userinfo)
 ///////////////////////////////////////////////////////////////////////
 // Remove a bot by name or all bots
 ///////////////////////////////////////////////////////////////////////
+qboolean	bot_leaving;		// player_die is for a bot that the server takes out
+
 void BOT_RemoveBot(char *name, edict_t *botremove)
 {
 	int i;
@@ -844,7 +855,11 @@ void BOT_RemoveBot(char *name, edict_t *botremove)
 			botremove == bot)
 		{
 			bot->health = 0;
+			bot_leaving = true;
 			player_die (bot, bot, bot, 100000, vec3_origin);
+			bot_leaving = false;
+			if (level.framenum > 0 && !level.intermissiontime)
+				safe_bprintf (PRINT_HIGH, "%s left.\n", bot->client->pers.netname);
 			// don't even bother waiting for death frames
 			bot->deadflag = DEAD_DEAD;
 			//bot->s.frame=197;

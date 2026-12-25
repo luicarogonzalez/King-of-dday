@@ -40,6 +40,7 @@ typedef struct pmenuhnd_s {
 	struct pmenu_s *entries;
 	int cur;
 	int num;
+	qboolean panel;		// it is the panel of our client (p_panel.c): the entries are not here
 } pmenuhnd_t;
 
 typedef struct pmenu_s {
@@ -47,6 +48,7 @@ typedef struct pmenu_s {
 	int align;
 	void *arg;
 	void (*SelectFunc)(edict_t *ent, struct pmenu_s *entry, int choice);
+	void (*DropFunc)(edict_t *ent, struct pmenu_s *entry, int choice);		// "invdrop" on it: the other way
 } pmenu_t;
 
 void PMenu_Open(edict_t *ent, pmenu_t *entries, int cur, int num);
@@ -55,5 +57,6 @@ void PMenu_Update(edict_t *ent);
 void PMenu_Next(edict_t *ent);
 void PMenu_Prev(edict_t *ent);
 void PMenu_Select(edict_t *ent);
+void PMenu_Drop(edict_t *ent);
 
 #endif /* __P_MENU_H__ */

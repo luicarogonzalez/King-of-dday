@@ -86,14 +86,14 @@ qboolean CanDamage (edict_t *targ, edict_t *inflictor)
 	}
 	
 	trace = gi.trace (inflictor->s.origin, vec3_origin, vec3_origin, targ->s.origin, inflictor, MASK_SOLID);
-	if (trace.fraction == 1.0)
+	if (trace.fraction == 1.0 && !Cover_Blocks (inflictor->s.origin, targ->s.origin))
 		return true;
 
 	VectorCopy (targ->s.origin, dest);
 	dest[0] += 15.0;
 	dest[1] += 15.0;
 	trace = gi.trace (inflictor->s.origin, vec3_origin, vec3_origin, dest, inflictor, MASK_SOLID);
-	if (trace.fraction == 1.0)
+	if (trace.fraction == 1.0 && !Cover_Blocks (inflictor->s.origin, dest))
 		return true;
 
 	VectorCopy (targ->s.origin, dest);
@@ -102,7 +102,7 @@ qboolean CanDamage (edict_t *targ, edict_t *inflictor)
 	dest[1] -= 15.0;
 	trace = gi.trace (inflictor->s.origin, vec3_origin, vec3_origin, dest, inflictor, MASK_SOLID);
 
-	if (trace.fraction == 1.0)
+	if (trace.fraction == 1.0 && !Cover_Blocks (inflictor->s.origin, dest))
 		return true;
 
 	VectorCopy (targ->s.origin, dest);
@@ -111,7 +111,7 @@ qboolean CanDamage (edict_t *targ, edict_t *inflictor)
 	dest[1] += 15.0;
 	trace = gi.trace (inflictor->s.origin, vec3_origin, vec3_origin, dest, inflictor, MASK_SOLID);
 
-	if (trace.fraction == 1.0)
+	if (trace.fraction == 1.0 && !Cover_Blocks (inflictor->s.origin, dest))
 		return true;
 
 	VectorCopy (targ->s.origin, dest);
@@ -120,7 +120,7 @@ qboolean CanDamage (edict_t *targ, edict_t *inflictor)
 	dest[1] -= 15.0;
 	trace = gi.trace (inflictor->s.origin, vec3_origin, vec3_origin, dest, inflictor, MASK_SOLID);
 
-	if (trace.fraction == 1.0)
+	if (trace.fraction == 1.0 && !Cover_Blocks (inflictor->s.origin, dest))
 		return true;
 
 
@@ -185,11 +185,13 @@ void Killed (edict_t *targ, edict_t *inflictor, edict_t *attacker, int damage, v
 	{
 		// Free For All: every death counts (suicides included); a kill goes to the attacker, or
 		// to whoever last wounded the victim when the victim bled out (as in the score below)
-		if (G_IsFFA() && targ->client)
+		// (the modes with classes and teams use the same counters: nobody is hurt by his own team)
+		if ((G_IsFFA() || Mode_Classes()) && targ->client)
 		{
 			edict_t	*killer = NULL;
 
-			targ->client->resp.ffa_deaths++;
+			if (meansOfDeath != MOD_CHANGETEAM)
+				targ->client->resp.ffa_deaths++;
 
 			if (attacker && attacker->client && attacker != targ)
 			{
@@ -204,6 +206,9 @@ void Killed (edict_t *targ, edict_t *inflictor, edict_t *attacker, int damage, v
 				targ->client->last_wound_inflictor->client->resp.ffa_kills++;
 				killer = targ->client->last_wound_inflictor;
 			}
+
+			if (killer && Mode_Counts ())
+				Soldier_Kill (killer, targ);
 
 			// Gun Game: the killer goes up a step, the victim may go down
 			if (ffa_gg_on)
@@ -335,7 +340,7 @@ void Killed (edict_t *targ, edict_t *inflictor, edict_t *attacker, int damage, v
 		//targ->client->limbo_mode=true;
 
 		if (!targ->deadflag)
-			targ->client->forcespawn = (level.framenum + (G_IsFFA() ? (int)(G_RespawnInterval() * 10) : FORCE_RESPAWN));
+			targ->client->forcespawn = (level.framenum + ((G_IsFFA() || Mode_Classes()) ? (int)(G_RespawnInterval() * 10) : FORCE_RESPAWN));
 	}
 
 	targ->die_time=0;
@@ -848,6 +853,10 @@ void T_Damage (edict_t *targ, edict_t *inflictor, edict_t *attacker, vec3_t dir,
 	if (!(dflags & DAMAGE_NO_PROTECTION) && IsValidPlayer(targ) && level.time < targ->client->spawntime + invuln_spawn->value) // pbowens: invulnerability
 		return;
 
+	// modes with classes and teams: nothing at all, before the wounds, the messages and the weapon falling
+	if (Mode_FriendlyFire (targ, inflictor, attacker))
+		return;
+
 	//faf
 	if (attacker && targ &&
 		targ->client && attacker->client &&
@@ -858,6 +867,10 @@ void T_Damage (edict_t *targ, edict_t *inflictor, edict_t *attacker, vec3_t dir,
 		targ->client->last_wound_ffa_level = attacker->client->resp.ffa_level;
 	}
 
+
+	// upgrade of the weapon of the attacker
+	if (attacker && attacker->client && attacker != targ)
+		damage = Talents_Damage (targ, attacker, Soldier_Damage (attacker, damage, mod), mod);
 
 	//hacky
 	if (attacker && attacker->ai && targ->classnameb && targ->classnameb == SANDBAGS)
@@ -1160,6 +1173,7 @@ void T_Damage (edict_t *targ, edict_t *inflictor, edict_t *attacker, vec3_t dir,
 			// wheaty: Don't let drop shot affect Morphine/Flamethrower/Fists/Binocs
 			if (randnum >= DROP_SHOT && IsValidPlayer(targ) &&
 				!(G_IsFFA() && ffa_gg_on) && // Gun Game: the weapon of the ladder is never dropped
+				!Mode_Classes() && // one weapon per class: without it he only has the knife
 				!(targ->client->newweapon) && //faf:  if dropping/changing weap, dont hit gun
 				targ->client->pers.weapon &&
 				targ->client->pers.weapon->classname &&
@@ -1200,11 +1214,13 @@ void T_Damage (edict_t *targ, edict_t *inflictor, edict_t *attacker, vec3_t dir,
 		case HEAD_WOUND:
 			if(targ->client)
 			{
-				if(targ->client->pers.inventory[ITEM_INDEX(FindItem("Helmet"))]) //if they got helmet
+				int save = Gear_Headshot (targ, targ->client->pers.inventory[ITEM_INDEX(FindItem("Helmet"))] ? 99 - HELMET_SAVE : 0);
+
+				if(save) //if they got helmet, or a better one (p_gear.c)
 				{
 					//srand(rand());
 					randnum=rand()%100;
-					if(randnum > HELMET_SAVE)
+					if(randnum < save)
 					{
 						gi.sound (targ, CHAN_BODY, gi.soundindex ("misc/hithelm.wav"), 1, ATTN_NORM, 0);
 						if (exbattleinfo->value >= 1)
@@ -1259,6 +1275,19 @@ void T_Damage (edict_t *targ, edict_t *inflictor, edict_t *attacker, vec3_t dir,
 	
 
 	
+	// what he wears (p_gear.c)
+	if (targ->client)
+	{
+		damage = Gear_Damage (targ, damage, mod);
+		if (die_time && !targ->die_time && Gear_StopsBleeding (targ))
+		{
+			die_time = 0;
+			if (wound_location & FEET_WOUND)	// he limps, as with one in the leg
+				wound_location |= LEG_WOUND;
+			wound_location &= ~(CHEST_WOUND | STOMACH_WOUND | FEET_WOUND);
+		}
+	}
+
 	//faf:  stop teams from destroying their own objectives
 	if (targ->classnameb &&	(targ->classnameb == FUNC_EXPLOSIVE_OBJECTIVE ||
 		targ->classnameb == OBJECTIVE_VIP ||
@@ -1353,6 +1382,7 @@ void T_Damage (edict_t *targ, edict_t *inflictor, edict_t *attacker, vec3_t dir,
 			}
 		}
 
+		Talents_Hit (targ, attacker, damage, mod);
 		WeighPlayer(targ);
 	}
 
@@ -1420,11 +1450,17 @@ void T_Damage (edict_t *targ, edict_t *inflictor, edict_t *attacker, vec3_t dir,
 	//if (!(dflags & DAMAGE_NO_PROTECTION) && CheckTeamDamage (targ, attacker))
 	//	return;
 
+	if (client)
+		Death_Hit (targ, attacker, mod, result, take, saved);
+
 // do the damage
 	if (take)
 	{
 		if ((targ->svflags & SVF_MONSTER) || (client))
-		{}//faf			SpawnDamage (TE_BLOOD, point, normal, take);
+		{
+			if (!saved)		// the helmet took it
+				Blood_Hit (targ, point, dir, take, mod);
+		}
 		else
 			SpawnDamage (te_sparks, point, normal, take);
 
@@ -1525,8 +1561,9 @@ void T_RadiusDamage (edict_t *inflictor, edict_t *attacker, float damage, edict_
 	vec3_t	v;
 	vec3_t	dir;
 	float knockb;
+	float	reach;
 
-	while ((ent = findradius(ent, inflictor->s.origin, radius)) != NULL)
+	while ((ent = findradius(ent, inflictor->s.origin, radius * Talents_Factor (attacker, TALENT_DEMOLITION))) != NULL)
 	{
 		if (ent == ignore)
 			continue;
@@ -1536,7 +1573,12 @@ void T_RadiusDamage (edict_t *inflictor, edict_t *attacker, float damage, edict_
 		VectorAdd (ent->mins, ent->maxs, v);
 		VectorMA (ent->s.origin, 0.5, v, v);
 		VectorSubtract (inflictor->s.origin, v, v);
+		reach = Talents_BlastRadius (ent, attacker, radius);
+		if (VectorLength (v) > reach)
+			continue;
 		points = damage - 0.5 * VectorLength (v);
+		if (mod == MOD_R_SPLASH && ent->client && Mode_Classes ())
+			points = Gun_Splash (attacker, VectorLength (v), reach);
 
 
 		if (inflictor->classnameb == HGRENADE && ent->client)
@@ -1548,6 +1590,10 @@ void T_RadiusDamage (edict_t *inflictor, edict_t *attacker, float damage, edict_
 		if (!OnSameTeam(attacker,ent) && inflictor->classnameb == ROCKET && ent->client && ent->client->spawn_safe_time > level.time - .3)
 			points = points * .1;
 
+		// with classes, no explosion of somebody else reaches a player in the spawn area of his team
+		if (Mode_Classes () && ent != attacker && ent->client && ent->client->spawn_safe_time > level.time - .3)
+			points = 0;
+
 		if (points > 0)
 		{
 			if (CanDamage (ent, inflictor))
@@ -1556,7 +1602,7 @@ void T_RadiusDamage (edict_t *inflictor, edict_t *attacker, float damage, edict_
 				knockb = (int)points;
 				if (inflictor->classnameb == ROCKET)	{
 					if (ent != attacker)
-						knockb *= 3;
+						knockb *= Mode_Classes () ? 1 : 3;	// with classes there are survivors: the fall would kill them
 					else
 						knockb = 0;
 				}
@@ -1661,6 +1707,9 @@ void SprayBlood(edict_t *self, vec3_t point, vec3_t angle, int damage, int mod)
 	edict_t *blood;
 	int		speed;
 
+
+	if (Blood_On ())		// p_blood.c
+		return;
 
 	//faf
 	if (level.gib_count > max_gibs->value)

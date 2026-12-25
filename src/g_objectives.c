@@ -623,7 +623,7 @@ void func_explosive_objective_explode (edict_t *self, edict_t *inflictor, edict_
 	G_UseTargets (self, attacker);
 
 	// Free For All: no objectives, the brush just breaks without scoring or announcements
-	if (!G_IsFFA())
+	if (!Mode_NoObjectives())
 	{
 	// hack for 2 team games
 
@@ -698,7 +698,7 @@ void func_explosive_objective_spawn (edict_t *self, edict_t *other, edict_t *act
 void SP_func_explosive_objective (edict_t *self)
 {
 	// Free For All: it is not an objective, so bots and the objectives list ignore it
-	if (!G_IsFFA())
+	if (!Mode_NoObjectives())
 		self->classnameb = FUNC_EXPLOSIVE_OBJECTIVE;
 
 	self->movetype = MOVETYPE_PUSH;

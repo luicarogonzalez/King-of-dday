@@ -26,6 +26,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 
 #include "g_local.h"
+#include "p_soldier.h"
+#include "p_panel.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -150,6 +152,8 @@ void BeginIntermission (edict_t *targ)
 
 	if (level.intermissiontime)
 		return;		// already activated
+
+	Soldier_SaveAll ();
 
 	game.autosaved = false;
 
@@ -758,7 +762,14 @@ static void FFA_HudStats (edict_t *ent)
 
 	// weapon roulette: icon of the weapon (stat 2 is not used by anything else in the Free For All statusbar)
 	// (Gun Game: the banner of the mode during the same lobby wait)
-	if (ffa_gg_on)
+	// (with classes there is no draw: the credits of the player)
+	if (FFA_Classes())
+	{
+		ent->client->ps.stats[STAT_ROUNDS_ICON] = ent->client->pers.credits;
+		if (!(ent->client->ps.stats[STAT_LAYOUTS] & 2))	// the client marks the selected item with this one
+			ent->client->ps.stats[STAT_SELECTED_ITEM] = Soldier_Level (ent);
+	}
+	else if (ffa_gg_on)
 		ent->client->ps.stats[STAT_ROUNDS_ICON] = (level.framenum < FFA_ROLL_END_FRAME) ? ffa_gg_banner : 0;
 	else
 		ent->client->ps.stats[STAT_ROUNDS_ICON] = FFA_RollImage ();
@@ -767,6 +778,14 @@ static void FFA_HudStats (edict_t *ent)
 void TeamStats (edict_t *ent)
 {
 	int i;
+
+	Soldier_HudStats(ent);
+
+	if (Mode_Teams())
+	{
+		TDM_HudStats(ent);
+		return;
+	}
 
 	// without the Free For All statusbar the stats would be read by the team one: use the team stats
 	if (G_IsFFA() && ffa_statusbar_active)
@@ -835,6 +854,7 @@ void TeamStats (edict_t *ent)
 // the title is at y 34, the big number at y 44 and "FRAGS" at y 72.
 // Without the picture the same texts are drawn without a background.
 #define FFA_BANNER_H			112
+#define FFA_BANNER_ROWS			9		// rows of players that leave room for the banner inside the panel
 #define FFA_BANNER_TITLE_Y		34
 #define FFA_BANNER_NUMBER_Y		44
 #define FFA_BANNER_FRAGS_Y		72
@@ -905,8 +925,11 @@ static void FFA_ScoreboardMessage (edict_t *ent, qboolean accuracy_page)
 	if (level.intermissiontime && total)
 	{
 		char	title[40];
+		// above the panel it only fits on a screen of 564 lines, counting the scale of the HUD: with few players it goes
+		// inside, under the rows
+		int		banner = (total <= FFA_BANNER_ROWS) ? FFA_PANEL_Y + 158 : FFA_PANEL_Y - FFA_BANNER_H - 4;
 
-		// the winner is not repeated inside the panel: it is shown by the banner below
+		// the winner is not repeated in the rows: it is shown by the banner
 		if (ffa_gg_on && ffa_gg_winner && ffa_gg_winner->client)
 			Com_sprintf (title, sizeof(title), "%.12s WINS!", ffa_gg_winner->client->pers.netname);
 		else if (total > 1 && sortedscores[0] == sortedscores[1])
@@ -917,19 +940,19 @@ static void FFA_ScoreboardMessage (edict_t *ent, qboolean accuracy_page)
 		if (ffa_gg_on && ffa_gg_winner && ffa_gg_winner->client)
 		{
 			// Gun Game: the banner of the mode with its plate empty (pics/ffa_gungame_win.png) and the name of the winner on it
-			sprintf (string + strlen(string), "xv 0 yv %d picn " FFA_PIC_GG_WIN " ", FFA_PANEL_Y - FFA_BANNER_H - 4);
+			sprintf (string + strlen(string), "xv 0 yv %d picn " FFA_PIC_GG_WIN " ", banner);
 			sprintf (string + strlen(string), "xv %d yv %d string2 \"%s\" ", 160 - 4 * (int)strlen(title),
-					 FFA_PANEL_Y - FFA_BANNER_H - 4 + FFA_BANNER_GG_NAME_Y, title);
+					 banner + FFA_BANNER_GG_NAME_Y, title);
 		}
 		else
 		{
-		// winner banner right above the panel; the number is the top score (stat 24)
-		sprintf (string + strlen(string), "xv 0 yv %d picn " FFA_PIC_WINNER " ", FFA_PANEL_Y - FFA_BANNER_H - 4);
+		// winner banner; the number is the top score (stat 24)
+		sprintf (string + strlen(string), "xv 0 yv %d picn " FFA_PIC_WINNER " ", banner);
 		sprintf (string + strlen(string), "xv %d yv %d string2 \"%s\" ", 160 - 4 * (int)strlen(title),
-				 FFA_PANEL_Y - FFA_BANNER_H - 4 + FFA_BANNER_TITLE_Y, title);
+				 banner + FFA_BANNER_TITLE_Y, title);
 		if (game.clients[sorted[0]].resp.score > 0)
 			sprintf (string + strlen(string), "xv 126 yv %d num 3 24 xv 140 yv %d string2 \"FRAGS\" ",
-					 FFA_PANEL_Y - FFA_BANNER_H - 4 + FFA_BANNER_NUMBER_Y, FFA_PANEL_Y - FFA_BANNER_H - 4 + FFA_BANNER_FRAGS_Y);
+					 banner + FFA_BANNER_NUMBER_Y, banner + FFA_BANNER_FRAGS_Y);
 		}
 	}
 
@@ -1028,6 +1051,11 @@ void A_ScoreboardMessage (edict_t *ent)//, edict_t *killer)
 	if (G_IsFFA())
 	{
 		FFA_ScoreboardMessage(ent, false);
+		return;
+	}
+	if (Mode_Teams())
+	{
+		TDM_ScoreboardMessage(ent);
 		return;
 	}
 
@@ -1336,6 +1364,11 @@ void A_ScoreboardMessage2 (edict_t *ent)//, edict_t *killer)
 	if (G_IsFFA())
 	{
 		FFA_ScoreboardMessage(ent, true);
+		return;
+	}
+	if (Mode_Teams())
+	{
+		TDM_ScoreboardMessage(ent);
 		return;
 	}
 
@@ -1963,6 +1996,42 @@ void Cmd_Help_f (edict_t *ent)
 
 //=======================================================================
 
+// the bottom of the screen in our client: bars instead of the part of the statusbar between "dhud" and "dend"
+static void Hud_Stats (edict_t *ent)
+{
+	short		*stats = ent->client->ps.stats;
+	gitem_t		*weapon = ent->client->pers.weapon, *ammo;
+	float		stamina = ent->client->jump_stamina * 100.0 / Soldier_MaxStamina (ent);
+	int			flags = HUD_SHOW;
+
+	stats[STAT_HUD_ROUNDS] = stats[STAT_HUD_HEALTH] = stats[STAT_HUD_STAMINA] = stats[STAT_HUD_FLAGS] = stats[STAT_HUD_HEAL] = 0;
+	if (!Panel_HasHud (ent) || ent->flyingnun || ent->client->limbo_mode || level.intermissiontime || (!weapon && !ent->deadflag))
+		return;
+
+	if (Soldier_InPlay (ent))
+	{
+		if (ent->die_time || (ent->wound_location & WIRE_WOUND))
+			flags |= HUD_BLEEDING;
+		else if (ent->wound_location)
+			flags |= HUD_WOUNDED;
+		if (Soldier_Get (ent)->bandage_end > 0)
+			flags |= HUD_BANDAGING;
+		if (ent->client->jump_stamina <= JUMP_MINIMUM)
+			flags |= HUD_TIRED;
+		if (Traps_CanHeal (ent))
+		{
+			stats[STAT_HUD_HEAL] = Traps_HealWait (ent);
+			if (!stats[STAT_HUD_HEAL] && ent->health < Soldier_MaxHealth (ent))
+				flags |= HUD_CAN_HEAL;
+		}
+	}
+	if (stats[STAT_MAGS_ICON] && weapon && weapon->ammo && (ammo = FindItemInTeam (weapon->ammo, weapon->dllname)) != NULL)
+		stats[STAT_HUD_ROUNDS] = Gun_Rounds (ent, weapon, ammo);
+	stats[STAT_HUD_HEALTH] = Soldier_MaxHealth (ent);
+	stats[STAT_HUD_STAMINA] = (stamina < 0) ? 0 : (stamina > 100) ? 100 : (int)stamina;
+	stats[STAT_HUD_FLAGS] = flags;
+}
+
 /*
 ===============
 G_SetStats
@@ -2072,7 +2141,14 @@ void G_SetStats (edict_t *ent)
 	// STAMINA
 	//
 	// pbowens: new stamina bar
-	ent->client->ps.stats[STAT_STAMINA_CUR] = gi.imageindex( (ent->client->jump_stamina < 10.0) ? "s_00" : va("s_%i", ((int)(ent->client->jump_stamina / 10.0) * 10)) );
+	{
+		// the bar is a percentage: the maximum depends on the skill
+		float	stamina = ent->client->jump_stamina * 100.0 / Soldier_MaxStamina (ent);
+
+		if (stamina > 100)
+			stamina = 100;
+		ent->client->ps.stats[STAT_STAMINA_CUR] = gi.imageindex( (stamina < 10.0) ? "s_00" : va("s_%i", ((int)(stamina / 10.0) * 10)) );
+	}
 
 	//
 	// TIMERS
@@ -2231,6 +2307,7 @@ void G_SetStats (edict_t *ent)
 			ent->client->layout_type == SHOW_PSCORES ||
 			ent->client->layout_type == SHOW_MEDIC_SCREEN ||
 			ent->client->layout_type == SHOW_SERVERIMG ||
+			ent->client->layout_type == SHOW_DEATH ||
 			(level.intermissiontime && (level.time >= level.intermissiontime + INTERMISSION_DELAY)) )
 				ent->client->ps.stats[STAT_LAYOUTS] |= 1;
 
@@ -2265,6 +2342,8 @@ void G_SetStats (edict_t *ent)
 		ent->client->ps.stats[STAT_HELPICON] = 0;
 
 	TeamStats(ent);
+	Traps_HudStats(ent);
+	Hud_Stats(ent);
 
 	//faf:  ctb code:  always put briefcase pic here if holding briefcase
 	if (ent->client->has_briefcase)
@@ -2310,6 +2389,11 @@ void SplittedScoreboardMessage (edict_t *ent)
 	if (G_IsFFA())
 	{
 		FFA_ScoreboardMessage(ent, false);
+		return;
+	}
+	if (Mode_Teams())
+	{
+		TDM_ScoreboardMessage(ent);
 		return;
 	}
 
@@ -2615,6 +2699,11 @@ void SplittedScoreboardMessage2 (edict_t *ent)
 	if (G_IsFFA())
 	{
 		FFA_ScoreboardMessage(ent, true);
+		return;
+	}
+	if (Mode_Teams())
+	{
+		TDM_ScoreboardMessage(ent);
 		return;
 	}
 

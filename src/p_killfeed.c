@@ -21,7 +21,9 @@
 #define KF_LIFETIME		6.0		// seconds a line stays on the screen
 #define KF_NAME_LEN		12		// the names are cut to this length
 #define KF_LABEL_LEN	20		// the verb of the style 6
-#define KF_BAR_MAX		(MAX_QPATH * (CS_AIRACCEL - CS_STATUSBAR) - 1)
+// the room of the configstring is 1535, but it goes to each player in one message, and the engine drops the player whose
+// message is over 1390 bytes ("overflowed"): 4 of them are not text
+#define KF_BAR_MAX		1380
 #define KF_X			2
 #define KF_Y			30		// under the lines of the console that the client prints at the top ("You've been hit...")
 #define KF_ROW_H		16		// plate (14 pixels) and a gap
@@ -261,6 +263,7 @@ static kf_icon_t *KF_ChooseIcon (edict_t *killer, edict_t *victim, int mod)
 	case MOD_HELD_TNT:
 	case MOD_TNT_SPLASH:
 	case MOD_TNT1_SPLASH:
+	case MOD_CHARGE:
 		icon = KF_FindIcon ("w_tnt");
 		break;
 
@@ -277,6 +280,8 @@ static kf_icon_t *KF_ChooseIcon (edict_t *killer, edict_t *victim, int mod)
 		icon = KF_FindIcon ("plane");
 		break;
 
+	case MOD_MINE:
+	case MOD_FAKEBAG:
 	case MOD_EXPLOSIVE:
 	case MOD_BARREL:
 	case MOD_BOMB:

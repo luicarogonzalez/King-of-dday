@@ -49,6 +49,13 @@ CFLAGS_DEBUG=$(BASE_CFLAGS) -DDEBUG -g
 
 # Always uncommented
 LDFLAGS=-ldl -lm
+
+# The progress of the players goes to PostgreSQL (p_store.c). Without libpq it builds the same, only with text files
+PG_INCLUDE := $(shell pg_config --includedir 2>/dev/null)
+ifneq ($(wildcard $(PG_INCLUDE)/libpq-fe.h),)
+BASE_CFLAGS += -DSTORE_PG -pthread -I$(PG_INCLUDE)
+LDFLAGS += -L$(shell pg_config --libdir) -lpq -pthread
+endif
 SHLIBEXT=so
 
 SHLIBCFLAGS=-fPIC
@@ -106,7 +113,21 @@ GAME_OBJS =	\
 	p_generic_wep.o \
 	p_hud.o \
 	p_killfeed.o \
+	p_moneybag.o \
+	p_soldier.o \
+	p_store.o \
+	p_traps.o \
+	p_blood.o \
+	p_smoke.o \
+	p_gear.o \
+	p_death.o \
+	p_spree.o \
+	p_talents.o \
+	p_guns.o \
+	p_cover.o \
+	p_tdm.o \
 	p_menu.o \
+	p_panel.o \
 	p_observer.o \
 	p_trail.o \
 	p_view.o \
@@ -208,6 +229,20 @@ p_generic_wep.o: p_generic_wep.c g_local.h g_defines.h q_shared.h \
 p_hud.o: p_hud.c g_local.h g_defines.h q_shared.h game.h p_menu.h \
  g_maps.h
 p_killfeed.o: p_killfeed.c g_local.h g_defines.h q_shared.h game.h p_menu.h \
+ g_maps.h
+p_store.o: p_store.c p_soldier.h g_local.h g_defines.h q_shared.h game.h p_menu.h
+p_traps.o: p_traps.c p_soldier.h g_local.h g_defines.h q_shared.h game.h p_menu.h
+p_panel.o: p_panel.c p_panel.h p_soldier.h g_local.h g_defines.h q_shared.h game.h p_menu.h
+p_tdm.o: p_tdm.c p_soldier.h g_local.h g_defines.h q_shared.h game.h p_menu.h
+p_death.o: p_death.c p_panel.h p_soldier.h x_fire.h g_local.h g_defines.h q_shared.h game.h p_menu.h
+p_spree.o: p_spree.c p_soldier.h g_local.h g_defines.h q_shared.h game.h p_menu.h
+p_gear.o: p_gear.c p_panel.h p_soldier.h g_local.h g_defines.h q_shared.h game.h p_menu.h
+p_cover.o: p_cover.c g_local.h g_defines.h q_shared.h game.h
+p_guns.o: p_guns.c p_soldier.h g_local.h g_defines.h q_shared.h game.h p_menu.h x_fire.h
+p_talents.o: p_talents.c p_soldier.h g_local.h g_defines.h q_shared.h game.h p_menu.h
+p_soldier.o: p_soldier.c p_soldier.h g_local.h g_defines.h q_shared.h game.h p_menu.h \
+ g_maps.h
+p_moneybag.o: p_moneybag.c g_local.h g_defines.h q_shared.h game.h p_menu.h \
  g_maps.h
 p_menu.o: p_menu.c g_local.h g_defines.h q_shared.h game.h p_menu.h \
  g_maps.h

@@ -1,0 +1,1 @@
+dpanel 19 460 236 -1 "Flamethrower" "Level 19, XP 19999/20000, 99999 credits" T 100 0 "Soldier" T 101 0 "Class" T 102 4 "Skills 19" T 103 4 "Weapon 19" T 104 4 "Talents 1" T 105 0 "Gear" T 106 0 "Team" T 107 1 "Vote" T 108 0 "Help" t 230 4 o c "Click a map to ask for a vote" R 1 4 22 222 16 0 "dday1" "" R 2 4 42 222 16 0 "dday2" "now"

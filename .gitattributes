@@ -1,0 +1,12 @@
+*.sh	text eol=lf
+*.bsp	binary
+*.nav	binary
+*.cmp	binary
+*.md2	binary
+*.pcx	binary
+*.tga	binary
+*.png	binary
+*.jpg	binary
+*.ttf	binary
+*.ico	binary
+*.wav	binary

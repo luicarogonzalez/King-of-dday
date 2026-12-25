@@ -573,7 +573,7 @@ qboolean Add_Ammo (edict_t *ent, gitem_t *item, int count)
 
 	index = ITEM_INDEX(item);
 
-	if (ent->client->pers.inventory[index] == max)
+	if (ent->client->pers.inventory[index] >= max)	// more than the maximum with the skill Ammo pouch
 		return false;
 
 	ent->client->pers.inventory[index] += count;
@@ -1675,7 +1675,7 @@ Medic only: it is selected like a weapon (use special) and thrown with fire (see
 		AMMO_NAPALM,
 		Pickup_Ammo,
 		NULL,
-		Drop_Ammo,
+		NULL,	// it cannot be dropped: it has no model, and that stops the server
 		NULL,
 		"misc/am_pkup.wav",
 		NULL,//"models/items/ammo/cells/medium/tris.md2", 
@@ -2098,7 +2098,7 @@ void sandbag_prev_think (edict_t *ent)
 void Weapon_Sandbag (edict_t *ent)
 {
 	static int      pause_frames[]  = {0};//{19, 32, 0};
-    int				fire_frames[] = {7};
+    int				fire_frames[] = {7, 0};
 	//vec3_t	mins,maxs;
 
 	edict_t	*sandbag;

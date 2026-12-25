@@ -1,0 +1,1 @@
+Icons of [game-icons.net](https://game-icons.net), one folder per author (Lorc, Delapouite, sbed, Skoll, DarkZaitzev, Willdabeast, Zeromancer and others). License: [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). In the game they are drawn in one colour and at another size.

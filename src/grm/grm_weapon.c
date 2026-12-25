@@ -46,8 +46,8 @@ void Weapon_Generic (edict_t *ent,
 
 void Weapon_P38 (edict_t *ent)
 {
-	static int	pause_frames[]	= {53};//{13, 32,42};
-	static int	fire_frames[1];	//= {4,59,0};
+	static int	pause_frames[]	= {53, 0};//{13, 32,42};
+	static int	fire_frames[2];	//= {4,59,0};
 
 	fire_frames[0]=(ent->client->aim)?71:4;
 
@@ -97,8 +97,8 @@ if ((ent->client->weaponstate == WEAPON_FIRING || ent->client->weaponstate == WE
 
 void Weapon_m98k (edict_t *ent)
 {
-	static int	pause_frames[]	= {62};//{4,25, 50, 0};
-	static int	fire_frames[1];// = {4};
+	static int	pause_frames[]	= {62, 0};//{4,25, 50, 0};
+	static int	fire_frames[2];// = {4};
 
 	fire_frames[0]=(ent->client->aim)?86:4;
 	
@@ -184,8 +184,8 @@ void Weapon_m98k (edict_t *ent)
 void Weapon_MP40 (edict_t *ent)
 {
 
-	static int	pause_frames[]	= {54};
-	static int	fire_frames[2];//try to put stutter back in
+	static int	pause_frames[]	= {54, 0};
+	static int	fire_frames[3];//try to put stutter back in
 
 	fire_frames[0]=(ent->client->aim)?79:4;
 	fire_frames[1]=(ent->client->aim)?80:5;
@@ -211,8 +211,8 @@ void Weapon_MP40 (edict_t *ent)
 
 void Weapon_MP43 (edict_t *ent)
 {
-	static int	pause_frames[]	= {59};//{23, 45, 0};
-	static int	fire_frames[2];
+	static int	pause_frames[]	= {59, 0};//{23, 45, 0};
+	static int	fire_frames[3];
 
 	fire_frames[0]=(ent->client->aim)?79:4;
 	fire_frames[1]=(ent->client->aim)?80:5;
@@ -238,7 +238,7 @@ void Weapon_MP43 (edict_t *ent)
 void Weapon_MG42 (edict_t *ent)
 {
 	static int	pause_frames[]	= {0};//{38, 61, 0};
-	static int	fire_frames[2];
+	static int	fire_frames[3];
 
 //	fire_frames[0]=(ent->client->aim)?99:20;
 	fire_frames[0]=(ent->client->aim)?86:21;
@@ -271,7 +271,7 @@ void Weapon_MG42 (edict_t *ent)
 void Weapon_Psk (edict_t *ent)
 {
 	static int	pause_frames[]	= {0};//{25, 33, 42, 50, 0};
-	static int	fire_frames[1];
+	static int	fire_frames[2];
 
 	fire_frames[0]=(ent->client->aim)?73:4;
 
@@ -302,8 +302,8 @@ void Weapon_Psk (edict_t *ent)
 
 void Weapon_m98ks (edict_t *ent)
 {
-	static int	pause_frames[]	= {34};
-	static int	fire_frames[4];
+	static int	pause_frames[]	= {34, 0};
+	static int	fire_frames[5];
 
 	fire_frames[0]=(ent->client->aim)?52:4;//fire here
 	fire_frames[1]=(ent->client->aim)?59:0;//faf 60:0;//sniper bolt

@@ -27,6 +27,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "g_defines.h"
 #include "g_local.h"
+#include "p_panel.h"
 #include "g_maps.h"
 #include "m_player.h"
 #include "g_cmds.h"
@@ -107,6 +108,7 @@ void DoObserverMode(edict_t *ent)
 	} 
 	else 
 	{
+		Soldier_Escape (ent);
 		if (!ent->deadflag && !ent->client->limbo_mode && ent->health > 0)
 		{
 			ent->flags &= ~FL_GODMODE;
@@ -114,6 +116,9 @@ void DoObserverMode(edict_t *ent)
 			meansOfDeath = MOD_SUICIDE;
 			player_die (ent, ent, ent, 100000, vec3_origin);
 		}
+		if (Mode_Classes())
+			Soldier_NewClass (ent);	// without a team his traps would go off for everybody
+		FFA_ForgetPlayer (ent);
 
 		ent->stance_view=20;//faf 22;
 		ent->stanceflags = STANCE_STAND;	
@@ -210,7 +215,7 @@ void Cmd_SexPistols_f(edict_t *ent)
 		safe_cprintf(ent, PRINT_HIGH, "%s\n", "You have the Sex Pistols!");
 }
 
-g_cmds_t id_GameCmds[NUM_ID_CMDS] = // remember to set back to NUM_ID_COMDS
+g_cmds_t id_GameCmds[] =
 {
 	{ "use",				1,	Cmd_Use_f },
 	{ "drop",				1,	Cmd_Drop_f },
@@ -269,8 +274,24 @@ g_cmds_t id_GameCmds[NUM_ID_CMDS] = // remember to set back to NUM_ID_COMDS
 	{ "spot", 1, Cmd_Spot },//for mappers to find coordinates for map entities
 	{ "removedoors", 1, Cmd_RemoveDoors },
 	{ "showlinks", 1, ShowLinks },
-	{ "removenode", 1, SV_Remove_Node }
+	{ "removenode", 1, SV_Remove_Node },
+	{ "soldier",	1,	Cmd_Soldier_f },
+	{ "skills",		1,	Cmd_Skills_f },	// p_soldier.c
+	{ "gear",		1,	Cmd_Gear_f },
+	{ "talents",	1,	Talents_Menu },
+	{ "mine",		1,	Cmd_Mine_f },
+	{ "wire",		1,	Cmd_Wire_f },
+	{ "mud",		1,	Cmd_Mud_f },
+	{ "hedgehog",	1,	Cmd_Hedgehog_f },
+	{ "c4",			1,	Cmd_Charge_f },
+	{ "detonate",	1,	Cmd_Detonate_f },
+	{ "beartrap",	1,	Cmd_BearTrap_f },
+	{ "fakebag",	1,	Cmd_FakeBag_f },
+	{ "smoke",		1,	Cmd_Smoke_f },
+	{ "bandage",	1,	Cmd_Bandage_f },
+	{ "soldier_pw",	1,	Cmd_SoldierPassword_f }
 };
+const int num_id_GameCmds = sizeof(id_GameCmds) / sizeof(id_GameCmds[0]);
 
 
 // MENUS
@@ -280,11 +301,15 @@ void MainMenu(edict_t *ent);
 
 void Cmd_Menu_Main_f(edict_t *ent) 
 { 
+	if (Panel_Toggle(ent, PANEL_LAST))
+		return;
 	if (!ent->client->display_info)//faf && level.framenum > ((int)level_wait->value * 10))
 		MainMenu(ent);
 }
 void Cmd_Menu_Team_f(edict_t *ent) 
 { 
+	if (Panel_Toggle(ent, PANEL_TEAM))
+		return;
 	if (ent->flyingnun)
 		Cmd_Menu_Main_f(ent);
 	else if (!ent->client->display_info)//faf && level.framenum > ((int)level_wait->value * 10))
@@ -292,6 +317,8 @@ void Cmd_Menu_Team_f(edict_t *ent)
 }
 void Cmd_Menu_Class_f(edict_t *ent) 
 {	
+	if (Panel_Toggle(ent, PANEL_CLASS))
+		return;
 	if (ent->flyingnun)
 		Cmd_Menu_Main_f(ent);
 	else if (!ent->client->display_info)//faf && level.framenum > ((int)level_wait->value * 10))
@@ -2025,6 +2052,8 @@ Cmd_PutAway_f
 */
 void Cmd_PutAway_f (edict_t *ent)
 {
+	if (Panel_JustDied (ent))
+		return;			// he was firing: he has not seen it yet
 	ent->client->layout_type = SHOW_NONE;
 	PMenu_Close(ent);
 }
@@ -3096,7 +3125,7 @@ qboolean Cmd_Reload (edict_t *ent)
 	// rezmoth - bug here crashes for what reason?
 	if (*ammo_amount && 
 		ent->client->p_rnd && //faf
-		*ent->client->p_rnd == ammo_item->quantity) {
+		*ent->client->p_rnd == Gun_Rounds (ent, ent->client->pers.weapon, ammo_item)) {
 			safe_cprintf(ent, PRINT_HIGH, "You still have a full magazine left!\n");
 			return true;
 	}
@@ -3533,6 +3562,22 @@ void ClientCommand (edict_t *ent)
 		Cmd_Vote_f(ent);
 		return;
 	}
+	else if (Q_stricmp(cmd, "pclick") == 0)	// the mouse in the panel of our client (p_panel.c)
+	{
+		Cmd_PanelClick_f(ent);
+		return;
+	}
+	else if (Q_stricmp(cmd, "phover") == 0)
+	{
+		Cmd_PanelHover_f(ent);
+		return;
+	}
+	else if (Q_stricmp(cmd, "invdrop") == 0)	// in the menus: takes a point back. Without one it does nothing
+	{
+		if (ent->client->menu)
+			PMenu_Drop(ent);
+		return;
+	}
 
     cmdptr = FindCommand(cmd);
     if(cmdptr)
@@ -3557,6 +3602,6 @@ void ClientCommand (edict_t *ent)
 		 
 		}
     }
-	else 
+	else if (Q_stricmp (cmd, "seta"))		// PlayerPref_SetClient sends it; r1q2 does not know it and gives it back to us
 		safe_cprintf(ent, PRINT_HIGH, "Invalid Command: %s!\n", cmd);
 }

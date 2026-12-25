@@ -512,13 +512,20 @@ qboolean PBM_FlameOut (edict_t *self)
 //         velocity only in single-player games, and if the victim is
 //         a client with prediction on.
 //------------------------------------------------------------------------*/
+static float	spread_until;	// > 0: the fire that PBM_Ignite puts comes from somebody who burns, and lasts what is left of his
+
 void PBM_Burn (edict_t *self)
 {
 	vec3_t   spot;
+	edict_t  *victim = self->enemy;
 
 /* Check if fire should be extinguished. */
 	if (PBM_FlameOut(self))
+	{
+		if (victim && victim->burner == self)
+			victim->burner = NULL;	// or his body would write in whoever uses this entity next
 		return;
+	}
 
 /* Burn 'em all!  Make fire stick to target. */
 	PBM_FireSpot(spot, self->enemy);
@@ -542,8 +549,12 @@ void PBM_Burn (edict_t *self)
 	if (self->timestamp < level.time)
 	{
 		PBM_CheckMaster(self);
+		// the ones who burn together lit each other again without end
+		spread_until = self->enemy->burnout;
 		PBM_BurnRadius(self, 70, self->pos2, self->enemy);
+		// his own fire does not begin again with each of its burns: PBM_FlameOut never saw its end
 		PBM_BurnDamage(self->enemy, self, self->enemy->s.origin, self->pos1, 0, MOD_ON_FIRE);
+		spread_until = 0;
 		self->timestamp = level.time + 1;
 	}
 
@@ -560,7 +571,10 @@ void PBM_Ignite (edict_t *victim, edict_t *attacker, vec3_t point)
 	vec3_t  spot;
 	vec3_t  burn_damage = {10, 5, 0};
 	vec3_t	radius_damage = {0, 5, 50};
+	float	until = level.time + BURN_TIME + Talents_Burn (attacker);
 
+	if (Mode_Classes() && spread_until > 0)
+		until = spread_until;
 
 	if (victim->client)
 	{
@@ -576,23 +590,27 @@ void PBM_Ignite (edict_t *victim, edict_t *attacker, vec3_t point)
 	if (PBM_FireResistant(victim, point))
 		return;
 
-	if (OnSameTeam(attacker, victim))
+	// (with classes his own fire burns him, with teams or without them)
+	if (OnSameTeam(attacker, victim) && !(Mode_Classes() && attacker == victim))
 		return;
 
 /* If entity is already burning, extend time and switch owners. */
-	if (victim->burnout > level.time)
+	if (victim->burnout > level.time && victim->burner)
 	{
-		victim->burnout         = level.time + BURN_TIME;
+		if (until > victim->burnout)
+			victim->burnout     = until;
+		else if (Mode_Classes())
+			return;				// a fire that adds nothing does not take the kill from who lit him
 		victim->burner->owner   = attacker;
 		victim->burner->master  = attacker;
 		return;
 	}
 
 /* Entity will burn for a period of time. */
-	victim->burnout = level.time + BURN_TIME;
+	victim->burnout = until;
 
 	// kernel: now using this hehe
-	if (victim->client)
+	if (victim->client && !Mode_Classes())	// one weapon per class: he keeps it
 		Drop_Flamed(victim);
 	
 	//stop cheaters

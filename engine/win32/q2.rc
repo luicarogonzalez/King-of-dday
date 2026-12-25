@@ -1,0 +1,53 @@
+#include "../qcommon/product.h"
+
+LANGUAGE 9, 3
+
+/////////////////////////////////////////////////////////////////////////////
+//
+// Icon
+//
+
+// Icon with lowest ID value placed first to ensure application icon
+// remains consistent on all systems.
+IDI_ICON1               ICON                    "dday.ico"
+IDI_ICON2               ICON                    "icon2.ico"
+
+/////////////////////////////////////////////////////////////////////////////
+//
+// Version
+//
+
+// 1 = VS_VERSION_INFO of winver.h: with the name, which nobody defines, Windows showed nothing
+1 VERSIONINFO
+ FILEVERSION MOD_VERSION_RC
+ PRODUCTVERSION MOD_VERSION_RC
+ FILEFLAGSMASK 0x17L
+#ifdef _DEBUG
+ FILEFLAGS 0x1L
+#else
+ FILEFLAGS 0x0L
+#endif
+ FILEOS 0x4L
+ FILETYPE 0x1L
+ FILESUBTYPE 0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040004b0"
+        BEGIN
+            VALUE "Comments", "Non-commercial mod based on D-Day: Normandy. Engine: r1q2 (GPL), r1ch.net"
+            VALUE "CompanyName", "quake2.cl"
+            VALUE "FileDescription", MOD_NAME
+            VALUE "FileVersion", MOD_VERSION
+            VALUE "InternalName", "r1q2"
+            VALUE "LegalCopyright", "Quake II: Copyright (C) 1997-2001 Id Software, Inc. r1q2: Copyright (C) 2002-2008 R1CH. GPL"
+            VALUE "OriginalFilename", "r1q2.exe"
+            VALUE "ProductName", MOD_NAME
+            VALUE "ProductVersion", MOD_VERSION
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x400, 1200
+    END
+END

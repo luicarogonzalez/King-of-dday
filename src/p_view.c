@@ -1232,6 +1232,18 @@ void P_PenaltyCheck (edict_t *ent)
 
 }
 
+// the name of the player he is looking at, in his own configstring: the one of CS_PLAYERSKINS is "name\skin", and the
+// clients draw it as it is
+static void ShowID_Text (edict_t *ent, char *text)
+{
+	int		cs = CS_GENERAL + (ent - g_edicts - 1);
+
+	gi.configstring (cs, text);
+	ent->client->ps.stats[STAT_IDENT] = 1;
+	ent->client->ps.stats[STAT_IDENT_PLAYER] = cs;
+	ent->client->ps.stats[STAT_IDENT_HEALTH] = 0;
+}
+
 /*
 =============
 P_ShowID
@@ -1259,26 +1271,21 @@ void P_ShowID (edict_t *ent)
 	if (ent->client->resp.show_id &&
 		ent->client->chasetarget)
 	{
-		ent->client->ps.stats[STAT_IDENT] = 1;
-		ent->client->ps.stats[STAT_IDENT_PLAYER] = CS_PLAYERSKINS + (ent->client->chasetarget - g_edicts - 1);
 		ent->client->ps.stats[STAT_IDENT_ICON] = 0;
 //		ent->client->last_id_time = level.time;  //faf:  to put delay on player id
 
 		// kernel: show score for streaming
-		gi.configstring(CS_GENERAL + (ent - g_edicts - 1),
-						va("Health:%4d  Score: %d", ent->client->chasetarget->health,
+		ShowID_Text (ent, va("%s  Health:%4d  Score: %d", ent->client->chasetarget->client->pers.netname,
+						   ent->client->chasetarget->health,
 						   (coop->value) ? ent->client->chasetarget->client->resp.points
 						   : ent->client->chasetarget->client->resp.score));
-		ent->client->ps.stats[STAT_IDENT_HEALTH] = CS_GENERAL + (ent - g_edicts - 1);
 	}
-	else if (tr.ent->client)
+	else if (tr.ent->client && !Smoke_Blocks (start, tr.endpos))
 	{
 		if (ent->client->resp.show_id &&
 			ent->flyingnun && tr.ent->client->resp.team_on && tr.ent->client->resp.mos)
 		{
-			ent->client->ps.stats[STAT_IDENT] = 1;
-			ent->client->ps.stats[STAT_IDENT_PLAYER] = CS_PLAYERSKINS + (tr.ent - g_edicts - 1);
-			ent->client->ps.stats[STAT_IDENT_HEALTH] = 0;
+			ShowID_Text (ent, tr.ent->client->pers.netname);
 			ent->client->ps.stats[STAT_IDENT_ICON] = 0;
 			ent->client->last_id_time = level.time;  //faf:  to put delay on player id
 
@@ -1290,15 +1297,11 @@ void P_ShowID (edict_t *ent)
 				  ent->client->resp.team_on->index == tr.ent->client->resp.team_on->index &&
 				  !G_IsFFA()))
 		{
-			ent->client->ps.stats[STAT_IDENT] = 1;
-			ent->client->ps.stats[STAT_IDENT_PLAYER] = CS_PLAYERSKINS + (tr.ent - g_edicts - 1);	
 			ent->client->last_id_time = level.time; //faf:  to put delay on player id
 
 			if (ent->client->resp.mos == MEDIC)
 			{
-				gi.configstring(CS_GENERAL + (ent - g_edicts - 1), va("Health: %i", tr.ent->health));
-
-				ent->client->ps.stats[STAT_IDENT_HEALTH] = CS_GENERAL + (ent - g_edicts - 1);
+				ShowID_Text (ent, va("%s  Health: %i", tr.ent->client->pers.netname, tr.ent->health));
 
 				if ((tr.ent->health < tr.ent->max_health ) && OnSameTeam(ent, tr.ent)) 
 					ent->client->ps.stats[STAT_IDENT_ICON] = gi.imageindex ("i_medic");
@@ -1308,7 +1311,7 @@ void P_ShowID (edict_t *ent)
 			}
 			else
 			{
-				ent->client->ps.stats[STAT_IDENT_HEALTH] = 0;
+				ShowID_Text (ent, tr.ent->client->pers.netname);
 				ent->client->ps.stats[STAT_IDENT_ICON] = 0;
 			}
 		}
@@ -1674,6 +1677,7 @@ void Play_Footstep_Sound (edict_t *ent)
 	if (ent->client)
 	{
 		int sound;
+		float quiet;
 		float volume = (float)((VectorLength(ent->velocity) /200) - (random() * .3));
 		
 	//		float volume = (float)(VectorLength(ent->velocity))/200;
@@ -1742,7 +1746,8 @@ void Play_Footstep_Sound (edict_t *ent)
 				sound = gi.soundindex("player/step4.wav");
 		}		
 			
-		gi.sound (ent, CHAN_AUTO, sound, volume, ATTN_NORM, 0);
+		quiet = Talents_Factor (ent, GAIN_GHOST);
+		gi.sound (ent, CHAN_AUTO, sound, volume * quiet, ATTN_NORM / quiet, 0);
 	}
 }
 
@@ -2575,7 +2580,7 @@ void ClientEndServerFrame (edict_t *ent)
 				gi.unicast (ent, true);
 			}
 		}
-		else if (ent->client->menu)
+		else if (ent->client->menu && !ent->client->menu->panel)
 		{	
 		  //for vote menu
 			PMenu_Update(ent);
@@ -2634,6 +2639,9 @@ void ClientEndServerFrame (edict_t *ent)
 
 	// detect hitting the floor
 	P_FallingDamage (ent);
+
+	// bleeding and bandages (p_traps.c)
+	Soldier_Think (ent);
 
 	// apply all the damage taken this frame
 	P_DamageFeedback (ent);
@@ -2704,9 +2712,9 @@ void ClientEndServerFrame (edict_t *ent)
 	//faf
 	// Do Jump-Stamina increase
 	//hans incrementa stamina x10 (antes era por 5)
-	    if (ent->client->jump_stamina < JUMP_MAX)
+	    if (ent->client->jump_stamina < Soldier_MaxStamina (ent))
 		{
-			ent->client->jump_stamina += JUMP_REGEN * 12;
+			ent->client->jump_stamina += JUMP_REGEN * 12 * (1 + 0.15 * Soldier_Skill (ent, SKILL_STAMINA));
 
 			if (ent->ai)
 				ent->client->jump_stamina += JUMP_REGEN * 12;
@@ -2750,6 +2758,7 @@ void ClientEndServerFrame (edict_t *ent)
 	// clear weapon kicks
 	VectorClear (ent->client->kick_origin);
 	VectorClear (ent->client->kick_angles);
+	Recoil_Frame (ent);
 
 	// if the scoreboard is up, update it
 /*	if (ent->client->showscores && !(level.framenum & 31) )
@@ -2762,7 +2771,8 @@ void ClientEndServerFrame (edict_t *ent)
 
 	if (!ent->ai || !ent->inuse)
 	{
-		if (ent->client->layout_type == SHOW_SCORES && !(level.framenum & 31) )
+		if (ent->client->layout_type == SHOW_SCORES && !(level.framenum & 31) &&
+			!(ent->client->menu && ent->client->menu->panel))
 		{ 
 			if (ent->client->menu)
 				PMenu_Update(ent);

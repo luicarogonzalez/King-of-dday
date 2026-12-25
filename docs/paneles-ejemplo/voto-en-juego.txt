@@ -1,0 +1,1 @@
+dpanel 3 460 236 -1 "Officer" "Level 0, XP 0/1000, 0 credits" T 100 0 "Soldier" T 101 0 "Class" T 102 0 "Skills" T 103 0 "Weapon" T 104 0 "Talents" T 105 0 "Gear" T 106 0 "Team" T 107 1 "Vote" T 108 0 "Help" t 230 30 w c "Ana" t 230 44 n c "wants to play dday1" t 230 70 n c "1 yes, 0 no. 1 more to win, 30 s left" B 41 80 96 140 24 0 "Yes" B 42 240 96 140 24 0 "No"

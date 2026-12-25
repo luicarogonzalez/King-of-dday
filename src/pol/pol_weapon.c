@@ -47,8 +47,8 @@ void Weapon_Generic (edict_t *ent,
 
 void Weapon_Vis (edict_t *ent)
 {
-	static int	pause_frames[]	= {53};//{13, 32,42};
-	static int	fire_frames[1];	//= {4,59,0};
+	static int	pause_frames[]	= {53, 0};//{13, 32,42};
+	static int	fire_frames[2];	//= {4,59,0};
 
 	fire_frames[0]=(ent->client->aim)?71:4;
 
@@ -92,8 +92,8 @@ if ((ent->client->weaponstate == WEAPON_FIRING || ent->client->weaponstate == WE
 
 void Weapon_SVT (edict_t *ent)
 {
-	static int	pause_frames[]	= {55};//{47, 80};
-	static int	fire_frames[1];
+	static int	pause_frames[]	= {55, 0};//{47, 80};
+	static int	fire_frames[2];
 	
 	fire_frames[0] = (ent->client->aim)?76:4;
 
@@ -334,7 +334,7 @@ void Weapon_Sten (edict_t *ent)
 {
 
 	static int	pause_frames[]	= {0};
-	static int	fire_frames[2];//try to put stutter back in
+	static int	fire_frames[3];//try to put stutter back in
 
 	fire_frames[0]=(ent->client->aim)?79:4;
 	fire_frames[1]=(ent->client->aim)?80:5;
@@ -362,7 +362,7 @@ void Weapon_Sten (edict_t *ent)
 void Weapon_K43_Fire (edict_t *ent); //old lmg code
 void Weapon_RKM (edict_t *ent)
 {
-	static int	pause_frames[]	= {54};//{23, 45, 0};
+	static int	pause_frames[]	= {54, 0};//{23, 45, 0};
 	static int	fire_frames[2];
 
 	fire_frames[0]=(ent->client->aim)?77:4;
@@ -388,8 +388,8 @@ void Weapon_RKM (edict_t *ent)
 
 void Weapon_MG34 (edict_t *ent)
 {
-	static int	pause_frames[]	= {69};//{38, 61, 0};
-	static int	fire_frames[2];
+	static int	pause_frames[]	= {69, 0};//{38, 61, 0};
+	static int	fire_frames[3];
 
 //	fire_frames[0]=(ent->client->aim)?99:20;
 	fire_frames[0]=(ent->client->aim)?86:21;
@@ -421,7 +421,7 @@ void Weapon_MG34 (edict_t *ent)
 void POL_Weapon_PIAT (edict_t *ent)
 {
 	static int	pause_frames[]	= {0};
-	static int	fire_frames[1];
+	static int	fire_frames[2];
 
 	// Nick 25/11/2002 added next declare for empty barrel hack.
 	int mag_index;
@@ -477,8 +477,8 @@ void POL_Weapon_PIAT (edict_t *ent)
 
 void Weapon_POL_m98ks (edict_t *ent)
 {
-	static int	pause_frames[]	= {34};
-	static int	fire_frames[4];
+	static int	pause_frames[]	= {34, 0};
+	static int	fire_frames[5];
 
 	fire_frames[0]=(ent->client->aim)?52:4;//fire here
 	fire_frames[1]=(ent->client->aim)?60:0;//sniper bolt
@@ -572,8 +572,8 @@ void Weapon_POL_m98ks (edict_t *ent)
 void Weapon_Mors (edict_t *ent)
 {
 
-	static int	pause_frames[]	= {52};
-	static int	fire_frames[2];//try to put stutter back in
+	static int	pause_frames[]	= {52, 0};
+	static int	fire_frames[3];//try to put stutter back in
 
 	fire_frames[0]=(ent->client->aim)?79:4;
 	fire_frames[1]=(ent->client->aim)?80:5;
@@ -597,7 +597,7 @@ void Weapon_Mors (edict_t *ent)
 void Weapon_Sabre (edict_t *ent)
 {
 	static int      pause_frames[]  = {0};//{19, 32, 0};
-    int				fire_frames[] = {9,10};
+    int				fire_frames[] = {9,10, 0};
 
 	if (ent->client->aim)
 		ent->client->aim = false;

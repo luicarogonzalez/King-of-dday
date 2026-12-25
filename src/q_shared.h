@@ -1039,11 +1039,27 @@ typedef enum
 //#define STAT_RESPAWNTIME		30
 #define STAT_TIMER2             30//faf   
 #define STAT_TIMER2_ICON        31//faf   
+#define STAT_XP					59		// only for our client: the experience...
+#define STAT_XP_LEVEL			60		// ...and what the level costs, see Soldier_HudStats
 #define STAT_AUTOPICKUP				29//faf   
+// the bottom of the screen of our client (Hud_Stats; client/cl_hud.c). Not 49: with it that engine draws the one of Vortex
+#define STAT_HUD_ROUNDS			42		// what a full magazine has
+#define STAT_HUD_HEALTH			50		// his maximum
+#define STAT_HUD_STAMINA		51		// 0-100
+#define STAT_HUD_FLAGS			56		// 0 = there is nothing to draw
+#define STAT_HUD_HEAL			57		// the Medic: seconds until he can heal himself again
+#define HUD_SHOW				1
+#define HUD_BLEEDING			2
+#define HUD_BANDAGING			4
+#define HUD_TIRED				8		// no jumps until he rests
+#define HUD_CAN_HEAL			16
+#define HUD_WOUNDED				32		// the leg or the chest, without bleeding
 
 
 
-#define	MAX_STATS				32
+// the engine that we use (the r1q2 of Vortex) has 64: with 32 here it reads 32 more after the array, as numbers for the
+// screen, and writes the ping over the userinfo of the player. With an engine of 32 the rest is not used
+#define	MAX_STATS				64
 
 
 // dmflags->value flags

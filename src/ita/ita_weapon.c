@@ -155,8 +155,8 @@ void Weapon_Generic (edict_t *ent,
 
 void Weapon_B34 (edict_t *ent)
 {
-	static int	pause_frames[]	= {53};//{13, 32,42};
-	static int	fire_frames[1];	//= {4,59,0};
+	static int	pause_frames[]	= {53, 0};//{13, 32,42};
+	static int	fire_frames[2];	//= {4,59,0};
 
 	fire_frames[0]=(ent->client->aim)?71:4;
 
@@ -206,8 +206,8 @@ if ((ent->client->weaponstate == WEAPON_FIRING || ent->client->weaponstate == WE
 
 void Weapon_Carcano (edict_t *ent)
 {
-	static int	pause_frames[]	= {67};//{4,25, 50, 0};
-	static int	fire_frames[1];// = {4};
+	static int	pause_frames[]	= {67, 0};//{4,25, 50, 0};
+	static int	fire_frames[2];// = {4};
 
 
 	fire_frames[0]=(ent->client->aim)?86:4;
@@ -303,8 +303,8 @@ if ((ent->client->weaponstate == WEAPON_FIRING ||
 void Weapon_B38 (edict_t *ent)
 {
 
-	static int	pause_frames[]	= {58};
-	static int	fire_frames[2];//try to put stutter back in
+	static int	pause_frames[]	= {58, 0};
+	static int	fire_frames[3];//try to put stutter back in
 
 	fire_frames[0]=(ent->client->aim)?79:4;
 	fire_frames[1]=(ent->client->aim)?80:5;
@@ -467,8 +467,8 @@ void Weapon_K43_Fire (edict_t *ent)
 
 void Weapon_K43 (edict_t *ent)
 {
-	static int	pause_frames[]	= {54};//{47, 80};
-	static int	fire_frames[1];
+	static int	pause_frames[]	= {54, 0};//{47, 80};
+	static int	fire_frames[2];
 	
 	fire_frames[0] = (ent->client->aim)?76:4;
 
@@ -521,8 +521,8 @@ if ((ent->client->weaponstate == WEAPON_FIRING || ent->client->weaponstate == WE
 void Weapon_B3842 (edict_t *ent)
 {
 
-	static int	pause_frames[]	= {57};
-	static int	fire_frames[2];//try to put stutter back in
+	static int	pause_frames[]	= {57, 0};
+	static int	fire_frames[3];//try to put stutter back in
 
 	fire_frames[0]=(ent->client->aim)?79:4;
 	fire_frames[1]=(ent->client->aim)?80:5;
@@ -550,7 +550,7 @@ void Weapon_B3842 (edict_t *ent)
 void Weapon_Panzerfaust (edict_t *ent)
 {
 	static int	pause_frames[]	= {0};//{25, 33, 42, 50, 0};
-	static int	fire_frames[1];
+	static int	fire_frames[2];
 
 	fire_frames[0]=(ent->client->aim)?73:4;
 
@@ -624,8 +624,8 @@ void Weapon_Panzerfaust (edict_t *ent)
 
 void ITA_Weapon_m98ks (edict_t *ent)
 {
-	static int	pause_frames[]	= {34};
-	static int	fire_frames[4];
+	static int	pause_frames[]	= {34, 0};
+	static int	fire_frames[5];
 
 	fire_frames[0]=(ent->client->aim)?52:4;//fire here
 	fire_frames[1]=(ent->client->aim)?59:0;//faf 60:0;//sniper bolt
@@ -722,8 +722,8 @@ void ITA_Weapon_m98ks (edict_t *ent)
 
 void Weapon_Breda (edict_t *ent)
 {
-	static int	pause_frames[]	= {71};//{38, 61, 0};
-	static int	fire_frames[2];
+	static int	pause_frames[]	= {71, 0};//{38, 61, 0};
+	static int	fire_frames[3];
 
 //	fire_frames[0]=(ent->client->aim)?99:20;
 	fire_frames[0]=(ent->client->aim)?86:21;

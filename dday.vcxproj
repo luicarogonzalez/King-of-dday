@@ -378,6 +378,20 @@
       <PreprocessorDefinitions Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">WIN32;NDEBUG;_WINDOWS</PreprocessorDefinitions>
       <BrowseInformation Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">true</BrowseInformation>
     </ClCompile>
+    <ClCompile Include="src\p_moneybag.c" />
+    <ClCompile Include="src\p_soldier.c" />
+    <ClCompile Include="src\p_store.c" />
+    <ClCompile Include="src\p_traps.c" />
+    <ClCompile Include="src\p_panel.c" />
+    <ClCompile Include="src\p_talents.c" />
+    <ClCompile Include="src\p_guns.c" />
+    <ClCompile Include="src\p_cover.c" />
+    <ClCompile Include="src\p_blood.c" />
+    <ClCompile Include="src\p_smoke.c" />
+    <ClCompile Include="src\p_death.c" />
+    <ClCompile Include="src\p_spree.c" />
+    <ClCompile Include="src\p_gear.c" />
+    <ClCompile Include="src\p_tdm.c" />
     <ClCompile Include="src\p_killfeed.c">
       <Optimization Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">Disabled</Optimization>
       <PreprocessorDefinitions Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">WIN32;_DEBUG;_WINDOWS</PreprocessorDefinitions>

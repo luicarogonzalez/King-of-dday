@@ -762,6 +762,9 @@ qboolean AI_LoadPLKFile( char *mapname )
 			fclose(pIn);
 			return false;
 		}
+		// dday2 and inland1 were saved with nodes of 17 links, when AI_AddLink let one too many in
+		if (pLinks[i].numLinks > NODES_MAX_PLINKS)
+			pLinks[i].numLinks = NODES_MAX_PLINKS;
 	}
 
 	fclose(pIn);
@@ -1029,4 +1032,258 @@ void AI_InitNavigationData(void)
 	Com_Printf("       : loaded links:%i.\n", linkscount );
 	Com_Printf("       : added links:%i.\n", newlinks );
 	Com_Printf("       : added jump links:%i.\n", newjumplinks );
+}
+
+//==========================================
+// THE COVER OF p_cover.c
+// Its boxes come after the routes were made. A link goes through one if a player on his way from node to node would touch it
+//==========================================
+#define COVER_TOUCH		20		// half a player, and some more
+#define COVER_AROUND	1024	// how far a way around may go
+
+// somewhere the bots walk: a place of the game, and not the other side of a wall of the map. Without routes, anywhere
+qboolean AI_NearNode( vec3_t p, float dist )
+{
+	vec3_t	d;
+	int		i;
+
+	if( nav.loaded != true || !nav.num_nodes )
+		return true;
+	for( i = 0; i < nav.num_nodes; i++ )
+	{
+		VectorSubtract( nodes[i].origin, p, d );
+		if( fabs(d[2]) < 48 && VectorLength( d ) < dist )
+			return true;
+	}
+	return false;
+}
+
+static qboolean AI_LinkThrough( int n1, int n2, vec3_t mins, vec3_t maxs )
+{
+	float	t0 = 0, t1 = 1;
+	int		k;
+
+	for( k = 0; k < 3; k++ )
+	{
+		float	lo = mins[k] - (k == 2 ? 30 : COVER_TOUCH), hi = maxs[k] + (k == 2 ? 22 : COVER_TOUCH);
+		float	a = nodes[n1].origin[k], d = nodes[n2].origin[k] - a, u, v;
+
+		if( fabs(d) < 0.01f )
+		{
+			if( a <= lo || a >= hi )
+				return false;
+			continue;
+		}
+		u = (lo - a) / d;
+		v = (hi - a) / d;
+		if( u > v ) { float w = u; u = v; v = w; }
+		if( u > t0 ) t0 = u;
+		if( v < t1 ) t1 = v;
+		if( t0 >= t1 )
+			return false;
+	}
+	return true;
+}
+
+// every pair of nodes that has a link through the box is still joined without it, not far from there
+qboolean AI_CoverFits( vec3_t mins, vec3_t maxs )
+{
+	static byte	state[MAX_NODES];		// 1 it lost a link, 2 reached
+	static int	queue[MAX_NODES];
+	int			i, j, n, head = 0, tail = 0, lost = 0;
+	vec3_t		center, d;
+
+	if( nav.loaded != true || !nav.num_nodes )
+		return true;
+
+	memset( state, 0, nav.num_nodes );
+	for( i = 0; i < nav.num_nodes; i++ )
+	{
+		for( j = 0; j < pLinks[i].numLinks; j++ )
+		{
+			n = pLinks[i].nodes[j];
+			if( n < 0 || n >= nav.num_nodes || !AI_LinkThrough( i, n, mins, maxs ) )
+				continue;
+			if( !state[i] ) { state[i] = 1; lost++; }
+			if( !state[n] ) { state[n] = 1; lost++; }
+		}
+	}
+	if( !lost )
+		return true;
+
+	for( i = 0; state[i] != 1; i++ )
+		;
+	VectorAdd( mins, maxs, center );
+	VectorScale( center, 0.5f, center );
+	state[i] = 2;
+	lost--;
+	queue[tail++] = i;
+	while( head < tail && lost )
+	{
+		i = queue[head++];
+		for( j = 0; j < pLinks[i].numLinks; j++ )
+		{
+			n = pLinks[i].nodes[j];
+			if( n < 0 || n >= nav.num_nodes || state[n] == 2 || AI_LinkThrough( i, n, mins, maxs ) )
+				continue;
+			VectorSubtract( nodes[n].origin, center, d );
+			if( VectorLength( d ) > COVER_AROUND )
+				continue;
+			if( state[n] == 1 )
+				lost--;
+			state[n] = 2;
+			queue[tail++] = n;
+		}
+	}
+	return !lost;
+}
+
+void AI_CoverCut( vec3_t mins, vec3_t maxs )
+{
+	int		i, j, k;
+
+	if( nav.loaded != true )
+		return;
+	for( i = 0; i < nav.num_nodes; i++ )
+	{
+		for( j = k = 0; j < pLinks[i].numLinks; j++ )
+		{
+			int		n = pLinks[i].nodes[j];
+
+			if( n >= 0 && n < nav.num_nodes && AI_LinkThrough( i, n, mins, maxs ) )
+				continue;
+			pLinks[i].nodes[k] = n;
+			pLinks[i].dist[k] = pLinks[i].dist[j];
+			pLinks[i].moveType[k++] = pLinks[i].moveType[j];
+		}
+		pLinks[i].numLinks = k;
+	}
+}
+
+//==========================================
+// ROUTES FOR A MAP THAT HAS NONE
+// Nodes on these places (origins of a player on the floor), joined the way the node editor does it, and saved.
+// Says which of them cannot be left or reached: there a bot would stay
+//==========================================
+void AITools_EraseNodes( void );
+qboolean AI_SavePLKFile( char *mapname );
+
+static int AI_RoutesReach( int from, qboolean back, byte *seen )
+{
+	static int	queue[MAX_NODES];
+	int			i, j, n, head = 0, tail = 0;
+
+	memset( seen, 0, MAX_NODES );
+	seen[from] = 1;
+	queue[tail++] = from;
+	while( head < tail )
+	{
+		n = queue[head++];
+		if( !back )
+		{
+			for( j = 0; j < pLinks[n].numLinks; j++ )
+				if( !seen[pLinks[n].nodes[j]] )
+				{
+					seen[pLinks[n].nodes[j]] = 1;
+					queue[tail++] = pLinks[n].nodes[j];
+				}
+			continue;
+		}
+		for( i = 0; i < nav.num_nodes; i++ )
+			if( !seen[i] && AI_PlinkExists( i, n ) )
+			{
+				seen[i] = 1;
+				queue[tail++] = i;
+			}
+	}
+	return tail;
+}
+
+#define ROUTE_LINKS		13
+#define ROUTE_RADIUS	176
+
+// apart: where to put more nodes, the ones that are not joined both ways to the rest. Saves only without it
+int AI_RoutesMake( vec3_t *place, int num, vec3_t *apart, int max )
+{
+	static byte	to[MAX_NODES], from[MAX_NODES];
+	int			i, links, jumps, best = 1, most = 0, out = 0;
+
+	AITools_EraseNodes();
+	for( i = -1; i < num && nav.num_nodes < MAX_NODES - 64; i++ )		// some are left for the entities of the map
+	{
+		int		k = i < 0 ? 0 : i;		// the first one twice: node 0 is never found as a neighbour (AI_findNodeInRadius)
+
+		VectorCopy( place[k], nodes[nav.num_nodes].origin );
+		nodes[nav.num_nodes].flags = AI_FlagsForNode( place[k], NULL );
+		nav.num_nodes++;
+	}
+	// the nearest ones first: a node takes 16 links, and AI_LinkCloseNodes fills them in the order of the list
+	for( links = 0, i = 1; i < nav.num_nodes; i++ )
+	{
+		float	last = -1;
+
+		while( pLinks[i].numLinks < ROUTE_LINKS )
+		{
+			int		j, n = -1;
+			float	d, near = ROUTE_RADIUS;
+
+			for( j = 1; j < nav.num_nodes; j++ )
+			{
+				d = AI_Distance( nodes[i].origin, nodes[j].origin ) + j * 0.0001f;		// none twice
+				if( j != i && d > last && d < near )
+				{
+					near = d;
+					n = j;
+				}
+			}
+			if( n < 0 )
+				break;
+			last = near;
+			if( AI_AddLink( i, n, AI_FindLinkType( i, n ) ) )
+				links++;
+		}
+	}
+	jumps = apart ? 0 : AI_LinkCloseNodes_JumpPass( 0 );		// slow: it looks for another way before each jump
+
+	for( i = 1; i < nav.num_nodes; i += 97 )		// the biggest part that is joined both ways
+	{
+		int		j, n = 0;
+
+		AI_RoutesReach( i, false, to );
+		AI_RoutesReach( i, true, from );
+		for( j = 0; j < nav.num_nodes; j++ )
+			n += to[j] && from[j];
+		if( n > most ) { most = n; best = i; }
+	}
+	AI_RoutesReach( best, false, to );
+	AI_RoutesReach( best, true, from );
+	if( apart )
+	{
+		for( i = 1; i < nav.num_nodes && out < max; i++ )
+			if( !to[i] || !from[i] )
+				VectorCopy( nodes[i].origin, apart[out] ), out++;
+		return out;
+	}
+	for( i = game.maxclients + 1; i < globals.num_edicts; i++ )		// a place to come in that is not joined to the rest is the serious thing
+	{
+		edict_t	*e = &g_edicts[i];
+		int		j, near = -1;
+
+		if( !e->inuse || !e->classname || strcmp( e->classname, "info_reinforcements_start" ) )
+			continue;
+		for( j = 1; j < nav.num_nodes; j++ )
+			if( fabs( nodes[j].origin[2] - e->s.origin[2] ) < 48 && (near < 0 || AI_Distance( nodes[j].origin, e->s.origin ) < AI_Distance( nodes[near].origin, e->s.origin )) )
+				near = j;
+		if( near < 0 || !to[near] || !from[near] )
+			gi.dprintf( "  ** a place to come in is apart: %.0f %.0f %.0f\n", e->s.origin[0], e->s.origin[1], e->s.origin[2] );
+	}
+	for( i = 1; i < nav.num_nodes; i++ )
+		if( (!to[i] || !from[i]) && pLinks[i].numLinks )
+			if( ++out <= 12 )
+				gi.dprintf( "  %s: %.0f %.0f %.0f\n", to[i] ? "no way out" : from[i] ? "no way in" : "alone", nodes[i].origin[0], nodes[i].origin[1], nodes[i].origin[2] );
+	gi.dprintf( "routes %s: %i nodes, %i links, %i jumps, %i apart, %s\n", level.mapname, nav.num_nodes, links, jumps, out,
+		AI_SavePLKFile( level.mapname ) ? "saved" : "NOT SAVED" );
+	AITools_EraseNodes();
+	AI_InitNavigationData();
+	return out;
 }

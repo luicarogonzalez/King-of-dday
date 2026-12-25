@@ -3311,7 +3311,7 @@ void Medic_Screen (edict_t *ent)
 			continue;
 		if (!e->client->resp.team_on)
 			continue;
-		if (e->client->resp.team_on->index != ent->client->resp.team_on->index)
+		if (!OnSameTeam (e, ent))	// without teams, nobody: the faction is only the uniform
 			continue;
 
 
@@ -3430,9 +3430,22 @@ Com_sprintf (string, sizeof(string),	" ");
 	}
 
 
-	gi.WriteByte (svc_layout);
-	gi.WriteString (string);
-	gi.unicast (ent, true);
+	{
+		static char	sent[MAX_CLIENTS][sizeof(string)];
+		static int	sent_frame[MAX_CLIENTS];
+		int			n = ent - g_edicts - 1;
+		qboolean	other_screen = (sent_frame[n] != level.framenum - 1);	// a menu, the scores... until now
 
+		// it was a reliable message every frame, too much for a real connection. Now only what changes, and once a
+		// second again in case it was lost
+		sent_frame[n] = level.framenum;
+		if (!other_screen && !strcmp (sent[n], string) && (y == 2 || level.framenum % 10))
+			return;
+		strcpy (sent[n], string);
+
+		gi.WriteByte (svc_layout);
+		gi.WriteString (string);
+		gi.unicast (ent, other_screen || y == 2);
+	}
 }
 

@@ -414,22 +414,32 @@ void fire_gun(edict_t *self, vec3_t start, vec3_t aimdir, int damage, int kick, 
 		if (self->client && !self->client->aim)
 		{
 			// a weapon can have its own hip spread (centered), otherwise the default one
-			if (self->client->pers.weapon && self->client->pers.weapon->guninfo &&
-				self->client->pers.weapon->guninfo->hip_spread)
+			int		hip = Gun_HipSpread (self);
+
+			if (hip)
 			{
-				r = crandom() * self->client->pers.weapon->guninfo->hip_spread;
-				u = crandom() * self->client->pers.weapon->guninfo->hip_spread;
+				r = crandom() * hip;
+				u = crandom() * hip;
 			}
 			else
 			{
 				r = 400 - crandom() * 600;//hans era 600
 				u = crandom() * 600;// hans era 600
 			}
+			r *= Talents_Factor (self, GAIN_AIM);
+			u *= Talents_Factor (self, GAIN_AIM);
 		}
 		else 
 		{
 			r = (crandom() * (hspread)) - ((hspread)/2.0);//hans era 2
 			u = (crandom() * (vspread));
+			if (self->client)
+			{
+				int		spread = Gun_Spread (self);
+
+				r += crandom() * spread;
+				u += crandom() * spread;
+			}
 		}
 
 		if (self->burnout) //on fire
@@ -2281,7 +2291,7 @@ edict_t *ApplyFirstAid (edict_t *ent)
     P_ProjectSource (ent->client, ent->s.origin, offset, forward, right, start);
 
     VectorScale (forward, -2, ent->client->kick_origin);
-    ent->client->kick_angles[0] = -1;
+    ent->client->kick_angles[0] = (-1) * Gun_Steady (ent);
 
     // Figure out what we hit, if anything:
 
@@ -2536,7 +2546,7 @@ void SP_item_ammo_browning (edict_t *self)
 
 void Weapon_Browning (edict_t *ent)
 {
-	static int	pause_frames[]	= {55};
+	static int	pause_frames[]	= {55, 0};
 	static int	fire_frames[3];
 	int			mag_index = ent->client->pers.weapon->mag_index;
 
@@ -2653,7 +2663,7 @@ void Weapon_Rifle_Fire (edict_t *ent)
 {
 	vec3_t		start;
 	vec3_t		forward, right;
-	vec3_t		offset;
+	vec3_t		offset, angles;
 	int			kick=50;//hans era 200
 	int			i;
 	
@@ -2753,7 +2763,10 @@ void Weapon_Rifle_Fire (edict_t *ent)
 	//ent->client->kick_angles[0] = -5.25;     
 	ent->client->machinegun_shots++;
 
-	AngleVectors (ent->client->v_angle, forward, right, NULL);
+	VectorCopy (ent->client->v_angle, angles);
+	if (Recoil_On (ent))		// where the view is
+		VectorAdd (angles, ent->client->kick_angles, angles);
+	AngleVectors (angles, forward, right, NULL);
 	// rezmoth - changed for new firing system
 	//VectorSet(offset, 0, (ent->client->aim)?0:7,  ent->viewheight-8);
 	if (ent->client->pers.weapon->position == LOC_RIFLE)
@@ -2766,10 +2779,12 @@ void Weapon_Rifle_Fire (edict_t *ent)
 	fire_gun(ent, start, forward, damage, kick, 0, 0, mod, false);
 
 	// rezmoth - cosmetic recoil
-	if (ent->client->aim)
-		ent->client->kick_angles[0] -= 1.25;
+	if (Recoil_On (ent))
+		;		// Recoil_Shot
+	else if (ent->client->aim)
+		ent->client->kick_angles[0] -= (1.25) * Gun_Steady (ent);
 	else
-		ent->client->kick_angles[0] -= 2.5;
+		ent->client->kick_angles[0] -= (2.5) * Gun_Steady (ent);
 
 	ent->client->last_fire_time = level.time;//faf
 
@@ -2916,12 +2931,12 @@ void Weapon_Submachinegun_Fire (edict_t *ent)
 		gi.dprintf("*** Firing System Error\n");
 
 	// rezmoth - cosmetic recoil
-	if (level.framenum % 3 == 0)
+	if (level.framenum % 3 == 0 && !Recoil_On (ent))
 	{
 		if (ent->client->aim)
-			ent->client->kick_angles[0] -= .5;
+			ent->client->kick_angles[0] -= (.5) * Gun_Steady (ent);
 		else
-			ent->client->kick_angles[0] = -.5;
+			ent->client->kick_angles[0] = (-.5) * Gun_Steady (ent);
 	}
 
 	// pbowens: for darwin's 3.2 kick
@@ -3037,7 +3052,8 @@ void Weapon_LMG_Fire (edict_t *ent)
 	ent->client->ps.gunframe++;
 
 	// BAR and MP43: progressive vertical recoil and spread bloom while the trigger is held
-	bloom = (!ent->ai &&
+	// (not the MP43 of the Airborne: he shoots slower and holds it, see p_guns.c)
+	bloom = (!ent->ai && !(Mode_Classes() && ent->client->resp.mos == SPECIAL) &&
 		(!Q_stricmp(ent->client->pers.weapon->classname, "weapon_BAR") ||
 		 !Q_stricmp(ent->client->pers.weapon->classname, "weapon_mp43")));
 
@@ -3067,16 +3083,18 @@ void Weapon_LMG_Fire (edict_t *ent)
 	else
 		gi.dprintf("*** Firing System Error\n");
 
-	if (bloom)
+	if (Recoil_On (ent))
+		;		// Recoil_Shot
+	else if (bloom)
 	{
-		ent->client->kick_angles[0] = ent->client->machinegun_shots * -LMG_BLOOM_KICK;
+		ent->client->kick_angles[0] = (ent->client->machinegun_shots * -LMG_BLOOM_KICK) * Gun_Steady (ent);
 	}
 	else if (level.framenum % 3 == 0)
 	{
 		if (ent->client->aim)
-			ent->client->kick_angles[0] -= .5;
+			ent->client->kick_angles[0] -= (.5) * Gun_Steady (ent);
 		else
-			ent->client->kick_angles[0] = -.5;
+			ent->client->kick_angles[0] = (-.5) * Gun_Steady (ent);
 	}
 
 	if (!ent->client->aim)
@@ -3085,7 +3103,7 @@ void Weapon_LMG_Fire (edict_t *ent)
 		{
 			//rezmoth - changed for new firing system
 			ent->client->kick_origin[i] = (crandom() * 0.5)-1.5;
-			ent->client->kick_angles[i] = (crandom() * 0.7)-1.5;
+			ent->client->kick_angles[i] = ((crandom() * 0.7)-1.5) * Gun_Steady (ent);
 		}
 		//rezmoth - changed for new firing system
 		//ent->client->kick_origin[0] = crandom() * 0.35;
@@ -3101,7 +3119,7 @@ void Weapon_LMG_Fire (edict_t *ent)
 		{
 			//rezmoth - changed for new firing system
 			ent->client->kick_origin[i] = crandom() * 0.30;
-			ent->client->kick_angles[i] = crandom() * 0.5;
+			ent->client->kick_angles[i] = (crandom() * 0.5) * Gun_Steady (ent);
 		}
 */		//rezmoth - changed for new firing system
 		//ent->client->kick_origin[0] = crandom() * 0.35;
@@ -3287,11 +3305,11 @@ void Weapon_HMG_Fire (edict_t *ent)
 		{
 			//rezmoth - changed for new firing system
 			ent->client->kick_origin[i] = (crandom() * 3.35)-1.5;
-			ent->client->kick_angles[i] += (crandom() * 13.7)-1.5;
+			ent->client->kick_angles[i] += ((crandom() * 13.7)-1.5) * Gun_Steady (ent);
 		}
 		//rezmoth - changed for new firing system
 		ent->client->kick_origin[0] = crandom() * 0.35;
-		ent->client->kick_angles[0] += ent->client->machinegun_shots * -1.8;
+		ent->client->kick_angles[0] += (ent->client->machinegun_shots * -1.8) * Gun_Steady (ent);
 		// Raise HMG faster
 		ent->client->machinegun_shots += 2;
 		VectorAdd (ent->client->v_angle, ent->client->kick_angles, angles);
@@ -3304,7 +3322,7 @@ void Weapon_HMG_Fire (edict_t *ent)
 		{
 			//rezmoth - changed for new firing system
 			ent->client->kick_origin[i] = crandom() * 0.35;
-			ent->client->kick_angles[i] += crandom() * 0.7;
+			ent->client->kick_angles[i] += (crandom() * 0.7) * Gun_Steady (ent);
 		}
 		VectorAdd (ent->client->v_angle, ent->client->kick_angles, angles);
 		AngleVectors (angles, forward, right, up);
@@ -3582,11 +3600,11 @@ void Weapon_MG42_Fire (edict_t *ent)
 		{
 			//rezmoth - changed for new firing system
 			ent->client->kick_origin[i] = (crandom() * 3.35)-1.5;
-			ent->client->kick_angles[i] += (crandom() * 13.7)-1.5;
+			ent->client->kick_angles[i] += ((crandom() * 13.7)-1.5) * Gun_Steady (ent);
 		}
 		//rezmoth - changed for new firing system
 		ent->client->kick_origin[0] = crandom() * 0.35;
-		ent->client->kick_angles[0] += ent->client->machinegun_shots * -1.8;
+		ent->client->kick_angles[0] += (ent->client->machinegun_shots * -1.8) * Gun_Steady (ent);
 		// Raise HMG faster
 		ent->client->machinegun_shots += 2;
 		VectorAdd (ent->client->v_angle, ent->client->kick_angles, angles);
@@ -3599,7 +3617,7 @@ void Weapon_MG42_Fire (edict_t *ent)
 		{
 			//rezmoth - changed for new firing system
 			ent->client->kick_origin[i] = crandom() * 0.35;
-			ent->client->kick_angles[i] += crandom() * 0.7;
+			ent->client->kick_angles[i] += (crandom() * 0.7) * Gun_Steady (ent);
 		}
 		VectorAdd (ent->client->v_angle, ent->client->kick_angles, angles);
 		AngleVectors (angles, forward, right, up);
@@ -3755,7 +3773,7 @@ void Weapon_Rocket_Fire (edict_t *ent)
 	}
 
 	// pbowens: rasied rocket dmg from 175 to 225
-	damage_radius = 225;
+	damage_radius = Mode_Classes () ? rocket_radius->value : 225;
 
 	AngleVectors (ent->client->v_angle, forward, right, NULL);
 	VectorScale (forward, -2, ent->client->kick_origin);
@@ -3834,7 +3852,8 @@ void Weapon_Rocket_Fire (edict_t *ent)
 
 	fire_rocket (ent, start, forward, damage, 1000, damage_radius, radius_damage);
 	// rezmoth - cosmetic recoil
-		ent->client->kick_angles[0] -= 7;
+		if (!Recoil_On (ent))
+			ent->client->kick_angles[0] -= (7) * Gun_Steady (ent);
 		ent->client->kick_origin[2] -= 5;
 
 	Play_WepSound(ent,guninfo->FireSound);//PlayerNoise(ent, start, PNOISE_WEAPON);
@@ -4437,11 +4456,11 @@ void Weapon_Vickers_Fire (edict_t *ent)  //faf:  this was taken from the game dl
 		{
 			//rezmoth - changed for new firing system
 			ent->client->kick_origin[i] = (crandom() * 3.35)-1.5;
-			ent->client->kick_angles[i] += (crandom() * 13.7)-1.5;
+			ent->client->kick_angles[i] += ((crandom() * 13.7)-1.5) * Gun_Steady (ent);
 		}
 		//rezmoth - changed for new firing system
 		ent->client->kick_origin[0] = crandom() * 0.35;
-		ent->client->kick_angles[0] += ent->client->machinegun_shots * -1.8;
+		ent->client->kick_angles[0] += (ent->client->machinegun_shots * -1.8) * Gun_Steady (ent);
 		// Raise HMG faster
 		ent->client->machinegun_shots += 2;
 		VectorAdd (ent->client->v_angle, ent->client->kick_angles, angles);
@@ -4455,7 +4474,7 @@ void Weapon_Vickers_Fire (edict_t *ent)  //faf:  this was taken from the game dl
 		{
 			//rezmoth - changed for new firing system
 			ent->client->kick_origin[i] = crandom() * 0.35;
-			ent->client->kick_angles[i] += crandom() * 0.7;
+			ent->client->kick_angles[i] += (crandom() * 0.7) * Gun_Steady (ent);
 		}
 		VectorAdd (ent->client->v_angle, ent->client->kick_angles, angles);
 		AngleVectors (angles, forward, right, up);
@@ -4512,7 +4531,7 @@ void Weapon_Vickers_Fire (edict_t *ent)  //faf:  this was taken from the game dl
 			{
 				//rezmoth - changed for new firing system
 				ent->client->kick_origin[i] = crandom() * 0.35;
-				ent->client->kick_angles[i] += crandom() * 0.7;
+				ent->client->kick_angles[i] += (crandom() * 0.7) * Gun_Steady (ent);
 			}
 			VectorAdd (ent->client->v_angle, ent->client->kick_angles, angles);
 			AngleVectors (angles, forward, right, up);
@@ -4756,7 +4775,7 @@ void Weapon_PIAT_Fire (edict_t *ent)
 
 	fire_rocket_piat (ent, start, forward, damage, 1600, damage_radius, radius_damage, 1); //faf: was 1400 
 	// rezmoth - cosmetic recoil
-	ent->client->kick_angles[0] -= 7;
+	ent->client->kick_angles[0] -= (7) * Gun_Steady (ent);
 	ent->client->kick_origin[2] -= 5;
 
 //	Play_WepSound(ent,guninfo->FireSound);//PlayerNoise(ent, start, PNOISE_WEAPON);
@@ -4908,14 +4927,14 @@ void Weapon_Sten_Fire (edict_t *ent)
 	if (level.framenum % 3 == 0)
 	{
 		if (ent->client->aim)
-			ent->client->kick_angles[0] -= 1.5;
+			ent->client->kick_angles[0] -= (1.5) * Gun_Steady (ent);
 		else
-			ent->client->kick_angles[0] = -3;
+			ent->client->kick_angles[0] = (-3) * Gun_Steady (ent);
 	}
 
 	// pbowens: for darwin's 3.2 kick
-	ent->client->kick_angles[0] = ent->client->machinegun_shots * -1;
-	ent->client->kick_angles[1] = ent->client->machinegun_shots * .3;
+	ent->client->kick_angles[0] = (ent->client->machinegun_shots * -1) * Gun_Steady (ent);
+	ent->client->kick_angles[1] = (ent->client->machinegun_shots * .3) * Gun_Steady (ent);
 
 	// get start / end positions
 	VectorAdd (ent->client->v_angle, ent->client->kick_angles, angles);
@@ -5083,13 +5102,13 @@ void Weapon_Bren_Fire (edict_t *ent)
 	if (level.framenum % 3 == 0)
 	{
 		if (ent->client->aim)
-			ent->client->kick_angles[0] -= 1.5;
+			ent->client->kick_angles[0] -= (1.5) * Gun_Steady (ent);
 		else
-			ent->client->kick_angles[0] = -3;
+			ent->client->kick_angles[0] = (-3) * Gun_Steady (ent);
 	}
 
 	// pbowens: for darwin's 3.2 kick
-	ent->client->kick_angles[0] = ent->client->machinegun_shots * -1.5;
+	ent->client->kick_angles[0] = (ent->client->machinegun_shots * -1.5) * Gun_Steady (ent);
 
 	// get start / end positions
 	VectorAdd (ent->client->v_angle, ent->client->kick_angles, angles);
@@ -5347,7 +5366,7 @@ void Weapon_Shotgun_Fire (edict_t *ent)
 	P_ProjectSource (ent->client, ent->s.origin, offset, forward, right, start);
 	for (i=0; i<DEFAULT_DEATHMATCH_SHOTGUN_COUNT; i++) fire_shotgun(ent, start, forward, damage, kick, 0, 0, MOD_SHOTGUN2, false);
 	
-	ent->client->kick_angles[0] -= 2;
+	ent->client->kick_angles[0] -= (2) * Gun_Steady (ent);
 
 
 	ent->client->mags[mag_index].shotgun_rnd--;
@@ -5500,7 +5519,7 @@ void Weapon_Katana_Fire (edict_t *ent)
     P_ProjectSource (ent->client, ent->s.origin, offset, forward, right, start);
 
     VectorScale (forward, -2, ent->client->kick_origin);
-    ent->client->kick_angles[0] = -1;
+    ent->client->kick_angles[0] = (-1) * Gun_Steady (ent);
 
 	VectorAdd (forward, right, direction);
 	VectorAdd (direction, forward, direction);
@@ -5780,7 +5799,7 @@ void Weapon_Molotov_Fire (edict_t *ent)
     P_ProjectSource (ent->client, ent->s.origin, offset, forward, right, start);
 
     VectorScale (forward, -2, ent->client->kick_origin);
-    ent->client->kick_angles[0] = -1;
+    ent->client->kick_angles[0] = (-1) * Gun_Steady (ent);
  
 //	if(ent->client->pers.inventory[molotov_index])
 //	{
@@ -5893,9 +5912,9 @@ void Weapon_Ppsh41_Fire (edict_t *ent)
 	if (level.framenum % 3 == 0)
 	{
 		if (ent->client->aim)
-			ent->client->kick_angles[0] -= .5;
+			ent->client->kick_angles[0] -= (.5) * Gun_Steady (ent);
 		else
-			ent->client->kick_angles[0] = -.5;
+			ent->client->kick_angles[0] = (-.5) * Gun_Steady (ent);
 	}
 
 	// pbowens: for darwin's 3.2 kick
@@ -5920,7 +5939,7 @@ void Weapon_Ppsh41_Fire (edict_t *ent)
 			{
 				//rezmoth - changed for new firing system
 				ent->client->kick_origin[i] = crandom() * 0.35;
-				ent->client->kick_angles[i] += crandom() * 0.7;
+				ent->client->kick_angles[i] += (crandom() * 0.7) * Gun_Steady (ent);
 			}
 		}
 
@@ -6048,13 +6067,13 @@ void Weapon_Pps43_Fire (edict_t *ent)
 	if (level.framenum % 3 == 0)
 	{
 		if (ent->client->aim)
-			ent->client->kick_angles[0] -= 1.5;
+			ent->client->kick_angles[0] -= (1.5) * Gun_Steady (ent);
 		else
-			ent->client->kick_angles[0] = -3;
+			ent->client->kick_angles[0] = (-3) * Gun_Steady (ent);
 	}
 
 	// pbowens: for darwin's 3.2 kick
-	ent->client->kick_angles[0] = ent->client->machinegun_shots * -1;
+	ent->client->kick_angles[0] = (ent->client->machinegun_shots * -1) * Gun_Steady (ent);
 
 	// get start / end positions
 	VectorAdd (ent->client->v_angle, ent->client->kick_angles, angles);
@@ -6222,11 +6241,11 @@ void Weapon_MG34_Fire (edict_t *ent)
 		{
 			//rezmoth - changed for new firing system
 			ent->client->kick_origin[i] = (crandom() * 3.35)-1.5;
-			ent->client->kick_angles[i] += (crandom() * 13.7)-1.5;
+			ent->client->kick_angles[i] += ((crandom() * 13.7)-1.5) * Gun_Steady (ent);
 		}
 		//rezmoth - changed for new firing system
 		ent->client->kick_origin[0] = crandom() * 0.35;
-		ent->client->kick_angles[0] += ent->client->machinegun_shots * -1.8;
+		ent->client->kick_angles[0] += (ent->client->machinegun_shots * -1.8) * Gun_Steady (ent);
 		// Raise HMG faster
 		ent->client->machinegun_shots += 2;
 		VectorAdd (ent->client->v_angle, ent->client->kick_angles, angles);
@@ -6239,7 +6258,7 @@ void Weapon_MG34_Fire (edict_t *ent)
 		{
 			//rezmoth - changed for new firing system
 			ent->client->kick_origin[i] = crandom() * 0.35;
-			ent->client->kick_angles[i] += crandom() * 0.7;
+			ent->client->kick_angles[i] += (crandom() * 0.7) * Gun_Steady (ent);
 		}
 		VectorAdd (ent->client->v_angle, ent->client->kick_angles, angles);
 		AngleVectors (angles, forward, right, up);
@@ -6271,7 +6290,7 @@ void Weapon_MG34_Fire (edict_t *ent)
 		{
 			//rezmoth - changed for new firing system
 			ent->client->kick_origin[i] = crandom() * 0.35;
-			ent->client->kick_angles[i] += crandom() * 0.7;
+			ent->client->kick_angles[i] += (crandom() * 0.7) * Gun_Steady (ent);
 		}
 		VectorAdd (ent->client->v_angle, ent->client->kick_angles, angles);
 		AngleVectors (angles, forward, right, up);
@@ -6412,7 +6431,7 @@ void Weapon_Sabre_Fire (edict_t *ent)
     P_ProjectSource (ent->client, ent->s.origin, offset, forward, right, start);
 
     VectorScale (forward, -2, ent->client->kick_origin);
-    ent->client->kick_angles[0] = -1;
+    ent->client->kick_angles[0] = (-1) * Gun_Steady (ent);
 
 	VectorAdd (forward, right, direction);
 	VectorAdd (direction, forward, direction);
@@ -6553,11 +6572,11 @@ void Weapon_Breda_Fire (edict_t *ent)
 				{
 					//rezmoth - changed for new firing system
 					ent->client->kick_origin[i] = (crandom() * 3.35)-1.5;
-					ent->client->kick_angles[i] += (crandom() * 13.7)-1.5;
+					ent->client->kick_angles[i] += ((crandom() * 13.7)-1.5) * Gun_Steady (ent);
 				}
 				//rezmoth - changed for new firing system
 				ent->client->kick_origin[0] = crandom() * 0.35;
-				ent->client->kick_angles[0] += ent->client->machinegun_shots * -1.8;
+				ent->client->kick_angles[0] += (ent->client->machinegun_shots * -1.8) * Gun_Steady (ent);
 				// Raise HMG faster
 				ent->client->machinegun_shots += 2;
 				VectorAdd (ent->client->v_angle, ent->client->kick_angles, angles);
@@ -6573,11 +6592,11 @@ void Weapon_Breda_Fire (edict_t *ent)
 		{
 			//rezmoth - changed for new firing system
 			ent->client->kick_origin[i] = (crandom() * 3.35)-1.5;
-			ent->client->kick_angles[i] += (crandom() * 13.7)-1.5;
+			ent->client->kick_angles[i] += ((crandom() * 13.7)-1.5) * Gun_Steady (ent);
 		}
 		//rezmoth - changed for new firing system
 		ent->client->kick_origin[0] = crandom() * 0.35;
-		ent->client->kick_angles[0] += ent->client->machinegun_shots * -1.8;
+		ent->client->kick_angles[0] += (ent->client->machinegun_shots * -1.8) * Gun_Steady (ent);
 		// Raise HMG faster
 		ent->client->machinegun_shots += 2;
 		VectorAdd (ent->client->v_angle, ent->client->kick_angles, angles);
@@ -6785,7 +6804,7 @@ void Weapon_Panzerfaust_Fire (edict_t *ent)
 
 	fire_rocket_panzerfaust (ent, start, forward, damage, 1600, damage_radius, radius_damage, .7);  
 	// rezmoth - cosmetic recoil
-	ent->client->kick_angles[0] -= 7;
+	ent->client->kick_angles[0] -= (7) * Gun_Steady (ent);
 	ent->client->kick_origin[2] -= 5;
 
 //	Play_WepSound(ent,guninfo->FireSound);//PlayerNoise(ent, start, PNOISE_WEAPON);

@@ -41,6 +41,7 @@ void initialize_random_seed() {  // Necesario para el modo random_class - ZeRo
 void Load_Weapon (edict_t *ent, gitem_t	*item)
 {
 	gitem_t	*ammo_item;
+	int		rounds;
 
 	// Loads primary weapon when spawning
 	ammo_item = FindItemInTeam(item->ammo, item->dllname);
@@ -49,81 +50,82 @@ void Load_Weapon (edict_t *ent, gitem_t	*item)
 		gi.dprintf("WARNING: in Give_Class_Weapon %s spawned with no ammo for %s -> %s\n", ent->client->pers.netname, item->pickup_name, item->ammo);
 		return;
 	}
+	rounds = Gun_Rounds(ent, item, ammo_item);
 
 
 	if (team_list[1] && !strcmp(item->dllname, team_list[1]->teamid))  //faf:  if its a team 1 weap...(usually grm)
 	{
 		if (item->position == LOC_PISTOL)
-			ent->client->mags[item->mag_index].pistol_rnd = ammo_item->quantity;
+			ent->client->mags[item->mag_index].pistol_rnd = rounds;
 		else if (item->position == LOC_SUBMACHINEGUN)
-			ent->client->mags[1].submg_rnd = ammo_item->quantity;
+			ent->client->mags[1].submg_rnd = rounds;
 		else if (item->position == LOC_L_MACHINEGUN)
-			ent->client->mags[1].lmg_rnd = ammo_item->quantity;
+			ent->client->mags[1].lmg_rnd = rounds;
 		else if (item->position == LOC_H_MACHINEGUN)
-			ent->client->mags[1].hmg_rnd = ammo_item->quantity;
+			ent->client->mags[1].hmg_rnd = rounds;
 		else if (item->position == LOC_ROCKET)
-			ent->client->mags[1].antitank_rnd = ammo_item->quantity;
+			ent->client->mags[1].antitank_rnd = rounds;
 		else if (item->position == LOC_RIFLE)
-			ent->client->mags[1].rifle_rnd = ammo_item->quantity;
+			ent->client->mags[1].rifle_rnd = rounds;
 		else if (item->position == LOC_SNIPER)
-			ent->client->mags[1].sniper_rnd = ammo_item->quantity;
+			ent->client->mags[1].sniper_rnd = rounds;
 		else if (item->position == LOC_SHOTGUN)
-			ent->client->mags[1].shotgun_rnd = ammo_item->quantity;
+			ent->client->mags[1].shotgun_rnd = rounds;
 		else if (item->position == LOC_SUBMACHINEGUN2)
-			ent->client->mags[1].submg2_rnd = ammo_item->quantity;
+			ent->client->mags[1].submg2_rnd = rounds;
 	}
 
 	else if (!strcmp(item->dllname, team_list[0]->teamid))  //usually allied weapons here...
 	{
 		if (item->position == LOC_PISTOL)
-			ent->client->mags[item->mag_index].pistol_rnd = ammo_item->quantity;
+			ent->client->mags[item->mag_index].pistol_rnd = rounds;
 		else if (item->position ==  LOC_RIFLE)
-			ent->client->mags[0].rifle_rnd = ammo_item->quantity;
+			ent->client->mags[0].rifle_rnd = rounds;
 		else if (item->position == LOC_SNIPER)
-			ent->client->mags[0].sniper_rnd = ammo_item->quantity;  //faf:  not used for usa but so plugin team 1 can use same ammo for inf rifle and sniper rifle
+			ent->client->mags[0].sniper_rnd = rounds;  //faf:  not used for usa but so plugin team 1 can use same ammo for inf rifle and sniper rifle
 		else if (item->position == LOC_SUBMACHINEGUN)
-			ent->client->mags[0].submg_rnd = ammo_item->quantity;
+			ent->client->mags[0].submg_rnd = rounds;
 		else if (item->position == LOC_L_MACHINEGUN)
-			ent->client->mags[0].lmg_rnd = ammo_item->quantity;
+			ent->client->mags[0].lmg_rnd = rounds;
 		else if (item->position == LOC_H_MACHINEGUN)
-			ent->client->mags[0].hmg_rnd = ammo_item->quantity;
+			ent->client->mags[0].hmg_rnd = rounds;
 		else if (item->position == LOC_ROCKET)
-			ent->client->mags[0].antitank_rnd = ammo_item->quantity;
+			ent->client->mags[0].antitank_rnd = rounds;
 		else if (item->position == LOC_SNIPER)
-			ent->client->mags[0].sniper_rnd = ammo_item->quantity;
+			ent->client->mags[0].sniper_rnd = rounds;
 		else if (item->position == LOC_SHOTGUN)
-			ent->client->mags[0].shotgun_rnd = ammo_item->quantity;
+			ent->client->mags[0].shotgun_rnd = rounds;
 		else if (item->position == LOC_SUBMACHINEGUN2)
-			ent->client->mags[0].submg2_rnd = ammo_item->quantity;
+			ent->client->mags[0].submg2_rnd = rounds;
 	}
 
-	// Free For All Gun Game: a weapon of a faction that is not in the map uses the magazines of its slot
-	else if (G_IsFFA() && ffa_gg_on && item->position != LOC_FLAME)
+	// Free For All Gun Game and classes: a weapon of a faction that is not in the map uses the magazines of its slot
+	else if (((G_IsFFA() && ffa_gg_on) || Mode_Classes()) && item->position != LOC_FLAME)
 	{
 		mags_t	*m = &ent->client->mags[(item->mag_index == 1) ? 1 : 0];
 
 		if (item->position == LOC_PISTOL)
-			m->pistol_rnd = ammo_item->quantity;
+			m->pistol_rnd = rounds;
 		else if (item->position == LOC_RIFLE)
-			m->rifle_rnd = ammo_item->quantity;
+			m->rifle_rnd = rounds;
 		else if (item->position == LOC_SNIPER)
-			m->sniper_rnd = ammo_item->quantity;
+			m->sniper_rnd = rounds;
 		else if (item->position == LOC_SUBMACHINEGUN)
-			m->submg_rnd = ammo_item->quantity;
+			m->submg_rnd = rounds;
 		else if (item->position == LOC_L_MACHINEGUN)
-			m->lmg_rnd = ammo_item->quantity;
+			m->lmg_rnd = rounds;
 		else if (item->position == LOC_H_MACHINEGUN)
-			m->hmg_rnd = ammo_item->quantity;
+			m->hmg_rnd = rounds;
 		else if (item->position == LOC_ROCKET)
-			m->antitank_rnd = ammo_item->quantity;
+			m->antitank_rnd = rounds;
 		else if (item->position == LOC_SHOTGUN)
-			m->shotgun_rnd = ammo_item->quantity;
+			m->shotgun_rnd = rounds;
 		else if (item->position == LOC_SUBMACHINEGUN2)
-			m->submg2_rnd = ammo_item->quantity;
+			m->submg2_rnd = rounds;
 	}
 
 	else if (!strcmp(item->ammo, "flame_mag"))
-		ent->client->flame_rnd = ammo_item->quantity;
+		ent->client->flame_rnd = rounds;
 
 		// El sniper se entrega listo para disparar (cerrojo cerrado) al spawnear o recogerlo por primera vez
 		if (item->position == LOC_SNIPER)
@@ -138,6 +140,7 @@ void Give_Class_Weapon(edict_t *ent)
 	gitem_t		*item;
 	gclient_t	*client;
 	gitem_t		*ammo_item;
+	qboolean	own_loadout = (G_IsFFA() || Mode_Classes());	// one weapon and the knife, whatever the cvars of the team game say
 
 	client=ent->client;
 
@@ -149,7 +152,7 @@ void Give_Class_Weapon(edict_t *ent)
 	}
 
 	// Free For All defines its own loadout: the legacy loadout overrides below do not apply to it
-	if (knifefest->value && !G_IsFFA())
+	if (knifefest->value && !own_loadout)
 	{
 		item = FindItem("Helmet");
 		client->pers.inventory[ITEM_INDEX(item)] = 1;
@@ -188,25 +191,28 @@ void Give_Class_Weapon(edict_t *ent)
 		client->pers.inventory[ITEM_INDEX(item)] = 1;
 	}
 	// faf rifle-only code  //ddaylife 
-	if (!G_IsFFA() && (mauser_only->value == 1) && !(client->resp.mos == MEDIC))
+	if (!own_loadout && (mauser_only->value == 1) && !(client->resp.mos == MEDIC))
 	{
 		item = FindTeamItem(team_list[1]->teamid, LOC_RIFLE);
 	}
-	else if (!G_IsFFA() && (sniper_only->value == 1) && !(client->resp.mos == MEDIC))
+	else if (!own_loadout && (sniper_only->value == 1) && !(client->resp.mos == MEDIC))
 	{
 		item = FindTeamItem(team_list[(client->resp.team_on->index)]->teamid, LOC_SNIPER);
 	}
-	else if (!G_IsFFA() && swords->value == 1 && client->resp.mos != MEDIC)
+	else if (!own_loadout && swords->value == 1 && client->resp.mos != MEDIC)
 	{
 		item = FindItem("Sword");
 	}
-	else if (!G_IsFFA() && random_class->value == 1) // Modo de clases al azar al spawnear, se activa con random_class 1 - ZeRo
+	else if (!own_loadout && random_class->value == 1) // Modo de clases al azar al spawnear, se activa con random_class 1 - ZeRo
 	{ 
 		int random_value = (rand() % 9); // `rand() % 9` genera [0, 8] que son los numeros correspondientes a las clases.
 		client->resp.mos = random_value; // Le asignamos el numero generado.
 		item = FindItemInTeam(client->resp.team_on->mos[client->resp.mos]->weapon1,
 							  client->resp.team_on->teamid); // Le entregamos el arma principal a la clase sorteada.
 	}
+
+	else if (Mode_Classes())
+		item = FFA_ClassWeapon(ent);
 
 	else if (G_IsFFA() && ffa_pistol) // Free For All pistol match: the pistol of the class is the only weapon
 		item = FindItemInTeam(client->resp.team_on->mos[client->resp.mos]->weapon2,
@@ -231,7 +237,7 @@ void Give_Class_Weapon(edict_t *ent)
 	item = NULL;
 
 	// Free For All: no secondary weapon (pistol), only the primary weapon and the knife
-	if (!G_IsFFA() &&
+	if (!own_loadout &&
 		(item = FindItemInTeam(client->resp.team_on->mos[client->resp.mos]->weapon2,
                                client->resp.team_on->teamid)))
 		client->pers.inventory[ITEM_INDEX(item)] = 1;
@@ -266,7 +272,7 @@ void Give_Class_Weapon(edict_t *ent)
 	//if(client->resp.team_on->mos[client->resp.mos]->grenades)
 	//{
 
-	if (!no_nades->value && !G_IsFFA())//ddaylife
+	if (!no_nades->value && !own_loadout)//ddaylife
 		// kernel: this forces team id when assigns grenades (italians has potato masher like germans)
 		if ((item = FindItemInTeam(client->resp.team_on->mos[client->resp.mos]->grenades,
                                    client->resp.team_on->teamid)))
@@ -274,7 +280,7 @@ void Give_Class_Weapon(edict_t *ent)
 	//}
 	//if(client->resp.team_on->mos[client->resp.mos]->special)
 	//{
-    if (!G_IsFFA() &&	// Free For All: only the weapon of the match and the knife (not the binoculars of the Officer)
+    if (!own_loadout &&	// Free For All: only the weapon of the match and the knife (not the binoculars of the Officer)
 		(item = FindItemInTeam(client->resp.team_on->mos[client->resp.mos]->special,
                                client->resp.team_on->teamid)))
 		client->pers.inventory[ITEM_INDEX(item)]=client->resp.team_on->mos[client->resp.mos]->specnum;
@@ -293,6 +299,14 @@ void Give_Class_Ammo(edict_t *ent)
 	// Free For All Gun Game: FFA_GunGameGive already gave the ammo of the step
 	if (G_IsFFA() && ffa_gg_on)
 		return;
+
+	if (Mode_Classes())
+	{
+		item = FFA_ClassWeapon(ent);
+		if (item && item->ammo && (ammo_item = FindItemInTeam(item->ammo, item->dllname)))
+			Soldier_GiveMagazines(ent, ammo_item, Gun_Mags(ent));
+		return;
+	}
 
 	if (ent->client->resp.team_on->mos[ent->client->resp.mos]->ammo1 && !(G_IsFFA() && ffa_pistol))
 	{
@@ -600,4 +614,69 @@ void InitMOS_List(TeamS_t *team, SMos_t *mos_list)
 
 	//team->mos gi.TagMalloc( (sizeof(char)*playermodel),TAG_LEVEL);
 
+}
+
+// With classes, what some nation does not have or has as something else: every class has its own kind of weapon, and
+// the Airborne has the MP43 in all of them. The weapons of the class menu and the rest of the game come from the
+// team, so it is changed there, once per level.
+typedef struct
+{
+	char	*team;		// NULL = all of them
+	int		mos;
+	char	*weapon;	// pickup name
+	char	*name;		// of the class
+} class_change_t;
+
+static const class_change_t	class_changes[] =
+{
+	{ NULL,		SPECIAL,	"MP43",				"Airborne" },
+	{ "jpn",	H_GUNNER,	"MG42",				NULL },		// was the light machine gun of the Light Gunner
+	{ "jpn",	ENGINEER,	"Panzerschreck",	NULL },		// was a rifle
+	{ "jpn",	FLAMER,		"Flamethrower",		NULL }		// was the molotov
+};
+
+void Classes_Level (void)
+{
+	const class_change_t	*c;
+	SMos_t					*mos;
+	gitem_t					*item, *ammo;
+	int						i, t, f;
+
+	for (i = 0; i < sizeof(class_changes) / sizeof(class_changes[0]); i++)
+	{
+		c = &class_changes[i];
+		for (t = 0; t < 2; t++)
+		{
+			if (!team_list[t] || !team_list[t]->mos || (c->team && Q_stricmp(c->team, team_list[t]->teamid)))
+				continue;
+
+			mos = team_list[t]->mos[c->mos];
+			strcpy(mos->weapon1, c->weapon);
+			if (c->name)
+				strcpy(mos->name, c->name);
+			if (c->mos == SPECIAL)
+			{
+				// the same for all: a bit faster than the Officer. The banzai of Japan ran much more, with a katana
+				mos->speed_mod = STANDARD_SPEED_MOD * 0.95;
+				mos->normal_weight = STANDARD_NORMAL + 10;
+				mos->max_weight = STANDARD_MAX + 5;
+			}
+
+			// from Germany, if neither of the two teams has it. Once per level: it may be in the list from another one
+			item = FindItemInTeam(c->weapon, team_list[t]->teamid);
+			if (item && (!item->dllname || !item->dllname[0] || !Q_stricmp(item->dllname, team_list[0]->teamid) ||
+				(team_list[1] && !Q_stricmp(item->dllname, team_list[1]->teamid))))
+				continue;
+
+			for (f = 0; f < FFA_FactionCount(); f++)
+			{
+				if (strcmp(FFA_FactionDll(f), "grm") || !(item = FFA_FactionItem(f, c->weapon)))
+					continue;
+				ammo = FFA_FactionItem(f, item->ammo);
+				if (ammo)
+					FFA_InsertFactionItem(f, ammo);
+				FFA_InsertFactionItem(f, item);
+			}
+		}
+	}
 }

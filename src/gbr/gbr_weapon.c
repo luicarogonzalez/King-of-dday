@@ -50,7 +50,7 @@ void Weapon_Generic (edict_t *ent,
 void Weapon_Webley (edict_t *ent)
 {
 	static int	pause_frames[]	= {0};//58};//{13, 32,42};
-	static int	fire_frames[1];	//= {4,59,0};
+	static int	fire_frames[2];	//= {4,59,0};
 	
 	fire_frames[0]=(ent->client->aim)?82:4;  //75
 
@@ -114,8 +114,8 @@ if ((ent->client->weaponstate == WEAPON_FIRING || ent->client->weaponstate == WE
 //(based on mauser code)
 void Weapon_Enfield (edict_t *ent)
 {
-	static int	pause_frames[]	= {65};//{4,25, 50, 0};
-	static int	fire_frames[1];// = {4};
+	static int	pause_frames[]	= {65, 0};//{4,25, 50, 0};
+	static int	fire_frames[2];// = {4};
 
 	fire_frames[0]=(ent->client->aim)?89:4;
 	
@@ -222,8 +222,8 @@ if ((ent->client->weaponstate == WEAPON_FIRING ||
 void Weapon_Sten (edict_t *ent)
 {
 
-	static int	pause_frames[]	= {56};
-	static int	fire_frames[2];//try to put stutter back in
+	static int	pause_frames[]	= {56, 0};
+	static int	fire_frames[3];//try to put stutter back in
 
 	fire_frames[0]=(ent->client->aim)?79:4;
 	fire_frames[1]=(ent->client->aim)?80:5;
@@ -248,8 +248,8 @@ void Weapon_Sten (edict_t *ent)
 
 void Weapon_Bren (edict_t *ent)
 {
-	static int	pause_frames[]	= {54};//{23, 45, 0};
-	static int	fire_frames[2];
+	static int	pause_frames[]	= {54, 0};//{23, 45, 0};
+	static int	fire_frames[3];
 
 	fire_frames[0]=(ent->client->aim)?77:4;
 	fire_frames[1]=(ent->client->aim)?78:5;
@@ -277,8 +277,8 @@ void Weapon_Bren (edict_t *ent)
 
 void Weapon_Vickers (edict_t *ent)
 {
-	static int	pause_frames[]	= {74};//{38, 61, 0};
-	static int	fire_frames[2];
+	static int	pause_frames[]	= {74, 0};//{38, 61, 0};
+	static int	fire_frames[3];
 
 	fire_frames[0]=(ent->client->aim)?104:20;
 	fire_frames[1]=(ent->client->aim)?105:21;
@@ -310,7 +310,7 @@ void Weapon_Vickers (edict_t *ent)
 void Weapon_PIAT (edict_t *ent)
 {
 	static int	pause_frames[]	= {0};
-	static int	fire_frames[1];
+	static int	fire_frames[2];
 
 	// Nick 25/11/2002 added next declare for empty barrel hack.
 	int mag_index;
@@ -366,8 +366,8 @@ void Weapon_PIAT (edict_t *ent)
 
 void Weapon_Enfields (edict_t *ent)
 {
-	static int	pause_frames[]	= {33};
-	static int	fire_frames[4];
+	static int	pause_frames[]	= {33, 0};
+	static int	fire_frames[5];
 
 	fire_frames[0]=(ent->client->aim)?62:4;//fire here
 	fire_frames[1]=(ent->client->aim)?71:0;//sniper bolt

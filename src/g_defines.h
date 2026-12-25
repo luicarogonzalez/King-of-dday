@@ -46,6 +46,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #define NEAR_MISS			64 //Wheaty: Near Miss/Bullet Whiz
 #define TANK_HIT			128 //faf
 #define FEET_WOUND			256 //kernel
+#define WIRE_WOUND			512 // barbed wire: bleeds until it is bandaged (p_soldier.c)
 
 
 //Wheaty: Relative direction strike came from
@@ -120,7 +121,7 @@ implemented it yet? */
 
 #define MAX_MOS				10
 #define MAX_BATTARY			10
-#define MAX_MOS_NAME_CHAR	15
+#define MAX_MOS_NAME_CHAR	32	// was 15: "Browning Hi-Power" (17) wrote past the block
 
 
 #define FLAME_DEFAULT		"1"

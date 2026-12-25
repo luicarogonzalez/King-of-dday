@@ -91,8 +91,9 @@ void Cmd_Arty_f (edict_t *ent);
 void Cmd_Objectives_Toggle (edict_t *ent);
 
 
-#define NUM_ID_CMDS     48	
-g_cmds_t id_GameCmds[NUM_ID_CMDS];
+#define NUM_ID_CMDS     59	
+extern g_cmds_t id_GameCmds[];
+extern const int num_id_GameCmds;		// counted by the compiler: a number written by hand left the last ones out
 
 struct cmd_list_t
 {
