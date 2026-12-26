@@ -12,13 +12,17 @@ Mod de Quake 2, solo PvP, con las armas y los modelos de D-Day: Normandy. Nueve 
 | `tools/client/` | compilar y empaquetar el cliente |
 | `tools/test/` | pruebas |
 | `sql/` | la base de datos de los soldados |
-| `deploy/` | el servidor de internet |
+| `web/` | la página, https://quake2.cl/kings-of-normandy/ (React) |
+| `api/` | lo que la página pregunta: ranking, soldados y servidor (Node) |
+| `deploy/` | publicar: servidor, base, cliente, web y API |
 | `play.ps1` | jugar en este PC, con bots |
 
 Los modelos, texturas y sonidos de D-Day: Normandy no están aquí: salen de su instalador.
 
 - Qué es el mod y qué se decidió: `DISENO.md`. Reglas para trabajar en él: `TRABAJO.md`.
-- La web, la API y el launcher son los de quake2.cl y viven en el repositorio de Vortex.
+- El launcher es el de quake2.cl, para todos sus juegos, y está en el repositorio de Vortex. Lo que muestra y descarga de este sale de `tools/client/launcher.json`.
+- La web en este PC: `npm install` y `npm run dev` en `api/` (puerto 8788, con `DDAY_PVP_DATABASE_URL`) y en `web/` (http://localhost:5174/kings-of-normandy/).
+- `deploy/` necesita `deploy/target.ps1`, que no está en git: copiar `target.example.ps1`.
 
 ## De dónde viene
 

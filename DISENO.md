@@ -440,17 +440,18 @@ El progreso se guarda en PostgreSQL (`src/p_store.c`, tablas en `sql/schema.sql`
 
 ## Publicar en internet (quake2.cl)
 
-Pedido por el dueno el 24-12: el launcher, una seccion en la web como la de Vortex, y la API conectada a la base del servidor. En la web, la API y el launcher el mod se llama `dday-pvp` (el nombre visible puede cambiar). Los scripts del mod estan en `deploy/`; los de la API y la web, que son las mismas de Vortex, en su repo. Solo se corren con el OK del dueno.
+Pedido por el dueno el 24-12: el launcher, una seccion en la web como la de Vortex, y la API conectada a la base del servidor. En la web, la API y el launcher el mod se llama `dday-pvp` (el nombre visible puede cambiar). Todo esta en este repo (el dueno lo pidio el 25-12: nada del mod en el de Vortex): la web en `web/`, la API en `api/`, los scripts en `deploy/`. De Vortex solo se usa el launcher, que es uno para todos los juegos de quake2.cl, y su portada tiene el enlace. Se corren solo con el OK del dueno.
 
 | Paso | Script | Que hace |
 |---|---|---|
 | 1 | `deploy\setup-dday-db.ps1` | base `dday` en el PostgreSQL de la VM, rol del juego, rol `dday_web` (solo lee las vistas del ranking), respaldo diario |
 | 2 | `deploy\deploy-server.ps1` | servidor en `/home/l/ddayserver`, puerto UDP 27950, screen `dday`, programa `ddayded` (los scripts de Vortex matan todo lo que se llame r1q2ded) |
 | 3 | `deploy\create-dday-secret.ps1` | lo corre el dueno: la clave de `dday_web` a Secret Manager |
-| 4 | `deploy\deploy-client.ps1` | sube el cliente (`gs://quake2cl-downloads/dday/`) y el launcher |
-| 5 | en Vortex: `scripts\deploy\deploy-api.ps1`, `deploy-web.ps1 -Only app` | la API anuncia la version; la web |
+| 4 | `deploy\deploy-client.ps1` | sube el cliente (`gs://quake2cl-downloads/dday/`) y al final `launcher.json`, que lo anuncia |
+| 5 | `deploy\deploy-api.ps1` | la API, en Cloud Run como `kon-api`. Se ve en `api.quake2.cl/api/v1/dday-pvp/` |
+| 6 | `deploy\deploy-web.ps1` | la web, en `/var/www/kings-of-normandy`, y sus rutas de nginx (`deploy/nginx/`) |
 
-- **Version nueva del cliente**: subir `MOD_VERSION` en `product.h`, `publish.ps1`, `python tools/client/release.py <version>` (arma los zip en `D:\2022\dday-release` y pone sus numeros en la API), y los pasos 4 y 5. Si cambian los modelos o el protocolo, primero el cliente y despues el servidor.
+- **Version nueva del cliente**: subir `MOD_VERSION` en `product.h`, `publish.ps1`, `python tools/client/release.py <version>` (arma los zip y `launcher.json` en `D:\2022\dday-release`), y el paso 4. La API de Vortex lee ese archivo cada minuto (`GAME_CARDS` en su `launcher.ts`): ella no se toca. Si cambian los modelos o el protocolo, primero el cliente y despues el servidor.
 - **El paquete** (`tools/client/pack_release.py`): 424 MB, y 16 la actualizacion. Lleva 15 mapas y solo las texturas, sonidos y modelos que ellos y el juego nombran; lo demas lo baja del servidor.
 - **La primera vez** que alguien sin clave entra a un servidor, el cliente le pide nombre y clave antes de entrar (`M_AskSoldier`). Una sola vez.
 - **Carpeta larga**: el motor no partia en una de mas de 64 letras; ahora aguanta 190 (`MAX_OSPATH`), y el launcher avisa.

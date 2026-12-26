@@ -8,7 +8,7 @@
 # The run folder keeps the data between runs (soldiers/, logs). rcon password: pocpoc. Log: <run folder>/server.log
 port=$1; secs=$2; so=$3; run=$4; shift 4
 here="$(cd "$(dirname "$0")/../.." && pwd)"; inst="/d/2022/ddaychile/installer/Dday Normandy/dday"; mkdir -p "$run/dday/maps" "$run/dday/navigation" "$run/dday/stats" "$run/dday/ents" "$run/dday/cover"
-cp /d/2022/Vortex-master/.local-server/r1q2ded "$run/"; cp "$so" "$run/dday/gamex86_64.so"
+cp "${DDAY_ENGINE:-/d/2022/dday-poc-server/r1q2ded}" "$run/"; cp "$so" "$run/dday/gamex86_64.so"
 for m in dday1 dday2 ${MAP:-dday2} $MAPS; do cp -u "$inst/maps/$m.bsp" "$run/dday/maps/" 2>/dev/null; cp -u "$inst/navigation/$m".* "$run/dday/navigation/" 2>/dev/null; cp -u "$inst/ents/$m".* "$run/dday/ents/" 2>/dev/null; cp -u "$here/maps/$m.bsp" "$run/dday/maps/" 2>/dev/null; cp -u "$here/navigation/$m".* "$run/dday/navigation/" 2>/dev/null; done; cp -ru "$here/ents" "$here/models" "$run/dday/"
 [ -n "$DDAY_DB" ] && { cp "$here/secrets/db_password" "$run/" || exit 1; set -- +set db_host host.docker.internal +set db_port 5435 "$@"; }
 w="$(cygpath -m "$(cd "$run" && pwd)")"

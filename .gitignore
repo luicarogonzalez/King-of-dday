@@ -79,3 +79,10 @@ docs/capturas/
 
 # Where the scripts deploy to: the repository is public (deploy/target.example.ps1)
 deploy/target.ps1
+
+# api/ and web/
+node_modules/
+/api/dist/
+/web/dist/
+*.tsbuildinfo
+.env

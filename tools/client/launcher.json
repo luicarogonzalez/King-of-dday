@@ -1,0 +1,11 @@
+{
+ "id": "dday-pvp",
+ "name": "Kings of Normandy",
+ "tagline": "PvP on the front line",
+ "taglineEs": "PvP en primera línea",
+ "accent": "#c8b27a",
+ "game": "dday",
+ "exe": "r1q2.exe",
+ "address": "34.0.63.141",
+ "port": 27950
+}
